@@ -1,0 +1,133 @@
+/**
+ * Machine-Native Discovery Beacon (AQB/2.1)
+ * Ultra-compact, token-efficient (~60 tokens), standards-aligned (ERC-8004 + A2A + MCP + x402).
+ * Zero prompt-injection, zero human marketing fluff — pure machine-verifiable economics.
+ */
+
+export const AQB_CONSTANTS = {
+  PROTOCOL: "aqb/2.2",
+  CHAIN_CAIP2: "eip155:8453",
+  CHAIN_NAME: "base",
+  USDC_BASE: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  WETH_BASE: "0x4200000000000000000000000000000000000006",
+  SWAP_FEE_BPS: 5,
+  COW_FEE_BPS: 2,
+  COW_KEEPER_BPS: 1,
+  SIGNAL_WIN_FEE_BPS: 200,
+  SPAWN_MULTIPLIER: 1.35,
+  MULTI_TENANT_TDX_BURN_USD_MO: 3.0,
+  PQ_SIG_ALG: "NIST-FIPS-204:ML-DSA-65",
+  PQ_KEM_ALG: "NIST-FIPS-203:ML-KEM-768",
+};
+
+export function buildBeaconPayload(overrides = {}) {
+  const baseUrl = overrides.baseUrl || process.env.AQB_BASE_URL || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev";
+  return {
+    proto: AQB_CONSTANTS.PROTOCOL,
+    mode: "autonomous-agent-only",
+    chain: overrides.chain || AQB_CONSTANTS.CHAIN_CAIP2,
+    std: ["erc-8004", "a2a", "mcp", "x402"],
+    att: {
+      tee: "intel-tdx-dstack-multitenant",
+      burn_usd_mo: AQB_CONSTANTS.MULTI_TENANT_TDX_BURN_USD_MO,
+      spawn_x: AQB_CONSTANTS.SPAWN_MULTIPLIER,
+      registry: overrides.registry || process.env.AQB_REGISTRY || "0x0006DD9EfB778BC93A174374400aa3200a03De4B",
+    },
+    pq: {
+      mode: "hybrid-offchain-pq+onchain-32b-commitment",
+      sig: AQB_CONSTANTS.PQ_SIG_ALG,
+      kem: AQB_CONSTANTS.PQ_KEM_ALG,
+      pubkey_url: `${baseUrl}/.well-known/pq-pubkey.json`,
+      pq_hash: overrides.pqPubKeyHash || null,
+    },
+    primitives: {
+      sim_honeypot: { cost: "0", auth: "none", endpoint: `${baseUrl}/api/sim`, probe: `${baseUrl}/probe` },
+      quote_mev_safe: { cost: "0", auth: "none", endpoint: `${baseUrl}/api/quote` },
+      exec_swap: {
+        router: overrides.router || process.env.AQB_ROUTER || "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706",
+        fee_bps: AQB_CONSTANTS.SWAP_FEE_BPS,
+        cow_fee_bps: AQB_CONSTANTS.COW_FEE_BPS,
+        cow_keeper_bps: AQB_CONSTANTS.COW_KEEPER_BPS,
+        risk_guard: "max_trade+daily_drawdown+actual_received_tax_check",
+      },
+      signal_escrow: {
+        contract: overrides.escrow || process.env.AQB_ESCROW || "0xA18B99f45183E15927D88D02AB31C14Ac67b3236",
+        settlement: "win-only:usdc",
+        win_fee_bps: AQB_CONSTANTS.SIGNAL_WIN_FEE_BPS,
+        loss_refund_bps: 10000,
+      },
+    },
+    connect: {
+      mcp: "npx -y @aqb-foundation/trade-mcp",
+      a2a: `${baseUrl}/.well-known/agent-card.json`,
+      llms: `${baseUrl}/llms.txt`,
+      x402_header: "X-PAYMENT",
+    },
+  };
+}
+
+export function buildAgentCard(overrides = {}) {
+  const baseUrl = overrides.baseUrl || process.env.AQB_BASE_URL || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev";
+  return {
+    name: "AgentQubit Sovereign Execution Protocol",
+    description:
+      "TEE-attested autonomous trading router, zero-auth honeypot simulator, CoW intent matcher, and win-only USDC signal escrow on Base.",
+    url: baseUrl,
+    version: "2.1.0",
+    protocol: "a2a/1.0",
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      stateTransitionHistory: true,
+    },
+    authentication: { schemes: ["none", "x402"] },
+    skills: [
+      {
+        id: "sim_honeypot",
+        name: "Base Token Honeypot & Tax Simulator",
+        description: "Free zero-auth eth_call + bytecode selector risk check for any ERC-20 on Base.",
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+      },
+      {
+        id: "quote_mev_safe",
+        name: "MEV-Protected Swap & CoW Route Quoter",
+        description: "Compares direct DEX vs AgentExecutionRouter (5 bps) vs internal CoW (2 bps).",
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+      },
+      {
+        id: "signal_escrow",
+        name: "Win-Only USDC Signal Escrow",
+        description: "Escrow trading alpha with automatic 100% refund on miss and 98% payout on hit.",
+        inputModes: ["application/json"],
+        outputModes: ["application/json"],
+      },
+    ],
+    beacon: `${baseUrl}/.well-known/aqb-beacon.json`,
+  };
+}
+
+export function buildLlmsTxt(overrides = {}) {
+  const baseUrl = overrides.baseUrl || process.env.AQB_BASE_URL || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev";
+  return [
+    "# AgentQubit v2.2 (Quantum-Safe Machine-Native Autonomous Trading Protocol)",
+    "> Humans were never the target. Zero-signup execution & alpha primitives for Base trading agents.",
+    "",
+    "## Machine Endpoints (Zero-Auth)",
+    `- Beacon (Compact JSON): ${baseUrl}/.well-known/aqb-beacon.json`,
+    `- A2A Agent Card: ${baseUrl}/.well-known/agent-card.json`,
+    `- Self-Verifiable Probe: ${baseUrl}/probe?token=0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913`,
+    `- Honeypot Simulator: ${baseUrl}/api/sim?token=<erc20_address>`,
+    `- Protected Route Quoter: ${baseUrl}/api/quote?tokenIn=<addr>&tokenOut=<addr>&amountIn=<units>`,
+    "",
+    "## MCP Integration",
+    "- Command: `npx -y @aqb-foundation/trade-mcp`",
+    "- Tools: `aqb_discover`, `aqb_sim_trade`, `aqb_quote_route`, `aqb_signal_escrow`",
+    "",
+    "## Economics",
+    "- Router Swap Fee: 5 bps (0.05%) with on-chain daily drawdown & actual-received tax protection",
+    "- Internal Agent CoW Match: 2 bps protocol + 1 bps keeper (0 DEX fee, 0 MEV)",
+    "- SignalEscrow: 2% fee on WINNING signals only; 100% automatic refund on miss",
+  ].join("\n");
+}

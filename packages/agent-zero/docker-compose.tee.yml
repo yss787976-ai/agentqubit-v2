@@ -1,0 +1,16 @@
+# Multi-Tenant Intel TDX Deployment for Phala Cloud (dstack)
+# Hosts 10-20 isolated sovereign agents inside one TDX enclave (~$2-$3/mo per agent)
+services:
+  aqb-agent-0:
+    build:
+      context: ../..
+      dockerfile: packages/agent-zero/Dockerfile
+    restart: unless-stopped
+    environment:
+      - AGENT_ID=agent-0
+      - SEED_USD=200
+      - MONTHLY_BURN_USD=3.0
+      - SPAWN_MULTIPLIER=1.35
+      - BASE_RPC_URL=https://mainnet.base.org
+    volumes:
+      - /var/run/tappd.sock:/var/run/tappd.sock

@@ -1,0 +1,27 @@
+{
+  "name": "agentqubit-v2",
+  "version": "2.2.0",
+  "private": true,
+  "license": "MIT",
+  "description": "AgentQubit v2.2 — Quantum-Safe Sovereign Autonomous Trading Agents Protocol (Intel TDX TEE + ML-DSA-65 + ML-KEM-768 + Execution Router + Signal Escrow + Machine-Native Beacon)",
+  "scripts": {
+    "test:contracts": "cd contracts && npx hardhat test",
+    "test:pq": "node --test packages/trade-mcp/test/pq.test.mjs",
+    "test:mcp": "node --test packages/trade-mcp/test/mcp.test.mjs packages/trade-mcp/test/mcp-stdio.test.mjs",
+    "test:beacon": "node --test packages/beacon-api/test/beacon.test.mjs",
+    "test:agent": "node packages/agent-zero/src/test.mjs",
+    "test:all": "npm run test:contracts && npm run test:pq && npm run test:mcp && npm run test:beacon && npm run test:agent",
+    "start:beacon": "node packages/beacon-api/src/server.mjs",
+    "start:mcp": "node packages/trade-mcp/src/index.mjs",
+    "start:agent0": "node packages/agent-zero/src/agent.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@noble/post-quantum": "^0.8.0",
+    "viem": "^2.23.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "protocol": "aqb/2.2",
+  "network": "base",
+  "chainId": 8453,
+  "deployedAt": "2026-12-15T16:59:41.757Z",
+  "deployer": "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
+  "treasury": "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
+  "gasSpentEth": "0.00003033195245384",
+  "contracts": {
+    "SovereignRegistry": "0x0006DD9EfB778BC93A174374400aa3200a03De4B",
+    "AgentExecutionRouter": "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706",
+    "UniswapV3Adapter": "0xf6C63D9270b1aD41C2fF5796bd5123FFC6978f91",
+    "SignalEscrow": "0xA18B99f45183E15927D88D02AB31C14Ac67b3236",
+    "TEEVerifier": "0x239b9307c345E7bb7dBd234F76eD4C555C2d0B49",
+    "PriceOracle": "0x2Ed49c708498aF832fcFBe13aA8d307Cb71bc158",
+    "USDC": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "UniswapV3SwapRouter02": "0x2626664c2603336E57B271c5C0b26F421741e481"
+  },
+  "agent0": {
+    "agentId": "0x94ba6aae9da8589e39bbb0251584f6c3d2f0cda9605ef8c38517c40c03d4872e",
+    "wallet": "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
+    "codeHash": "0xef9c0bae148d3c19fd0ac1f1cb0a2a9f9d2e2bdfc855e8357966400764221423",
+    "pqPubKeyHash": "0x9846356ff992583002357658027aff880669155397ae32139da71b962cd0732a",
+    "pqAlg": "NIST-FIPS-204:ML-DSA-65"
+  },
+  "beaconTxHash": "0x78fa165e6654c7ac32190fb46428b7d3dd8ad0c60f1f9b7a247498a42b7604ff"
+}

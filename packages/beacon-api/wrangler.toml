@@ -1,0 +1,12 @@
+name = "agentqubit-beacon-v2"
+main = "src/worker.mjs"
+compatibility_date = "2026-11-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+BASE_RPC_URL = "https://mainnet.base.org"
+AQB_REGISTRY = "0x0006DD9EfB778BC93A174374400aa3200a03De4B"
+AQB_ROUTER = "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706"
+AQB_ESCROW = "0xA18B99f45183E15927D88D02AB31C14Ac67b3236"
+AQB_UNISWAP_ADAPTER = "0xf6C63D9270b1aD41C2fF5796bd5123FFC6978f91"

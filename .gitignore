@@ -1,0 +1,8 @@
+node_modules/
+contracts/cache/
+contracts/artifacts/
+contracts/typechain-types/
+.env
+*.log
+*.secret
+.wrangler/

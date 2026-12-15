@@ -1,0 +1,33 @@
+{
+  "name": "@aqb-foundation/trade-mcp",
+  "version": "2.2.0",
+  "type": "module",
+  "description": "Zero-signup MCP server for Base autonomous trading agents: live honeypot simulation, MEV-safe CoW route quoting, AQB/2.1 discovery beacon, and win-only USDC signal escrow.",
+  "license": "MIT",
+  "bin": {
+    "aqb-trade-mcp": "./src/index.mjs"
+  },
+  "main": "./src/index.mjs",
+  "files": [
+    "src/"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "base",
+    "defi",
+    "x402",
+    "erc-8004",
+    "a2a",
+    "honeypot-detector",
+    "mev-protection",
+    "autonomous-trading"
+  ],
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "@noble/post-quantum": "^0.8.0",
+    "viem": "^2.23.0",
+    "zod": "^3.24.2"
+  }
+}

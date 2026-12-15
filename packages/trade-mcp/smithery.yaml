@@ -1,0 +1,23 @@
+# Smithery / MCP Registry publication manifest for @aqb-foundation/trade-mcp
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      BASE_RPC_URL:
+        type: string
+        default: "https://mainnet.base.org"
+        description: "Base Mainnet or Base Sepolia JSON-RPC URL"
+      AQB_BASE_URL:
+        type: string
+        default: "https://agentqubit-beacon-v2.aqb-foundation.workers.dev"
+        description: "Public AgentQubit v2.1 Beacon endpoint"
+  commandFunction: |-
+    (config) => ({
+      command: "npx",
+      args: ["-y", "@aqb-foundation/trade-mcp"],
+      env: {
+        BASE_RPC_URL: config.BASE_RPC_URL || "https://mainnet.base.org",
+        AQB_BASE_URL: config.AQB_BASE_URL || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev"
+      }
+    })
