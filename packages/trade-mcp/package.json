@@ -2,15 +2,31 @@
   "name": "@aqb-foundation/trade-mcp",
   "version": "2.2.0",
   "type": "module",
-  "description": "Zero-signup MCP server for Base autonomous trading agents: live honeypot simulation, MEV-safe CoW route quoting, AQB/2.1 discovery beacon, and win-only USDC signal escrow.",
+  "description": "Quantum-Safe (ML-DSA-65 + ML-KEM-768) zero-signup MCP server for Base autonomous trading agents: live honeypot simulation, MEV-safe CoW route quoting, AQB/2.2 discovery beacon, and win-only USDC signal escrow.",
   "license": "MIT",
-  "bin": {
-    "aqb-trade-mcp": "./src/index.mjs"
+  "homepage": "https://agentqubit-beacon-v2.aqb-foundation.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yss787976-ai/agentqubit-v2.git",
+    "directory": "packages/trade-mcp"
   },
-  "main": "./src/index.mjs",
+  "bugs": {
+    "url": "https://github.com/yss787976-ai/agentqubit-v2/issues"
+  },
+  "bin": {
+    "trade-mcp": "bin/aqb-trade-mcp.js",
+    "aqb-trade-mcp": "bin/aqb-trade-mcp.js"
+  },
+  "main": "src/index.mjs",
   "files": [
-    "src/"
+    "bin/",
+    "src/",
+    "smithery.yaml",
+    "README.md"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -20,6 +36,9 @@
     "x402",
     "erc-8004",
     "a2a",
+    "post-quantum",
+    "ml-dsa-65",
+    "ml-kem-768",
     "honeypot-detector",
     "mev-protection",
     "autonomous-trading"
