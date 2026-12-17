@@ -1,0 +1,28 @@
+# Phala Cloud (dstack Intel TDX) Multi-Tenant Deployment Compose
+# Hosts isolated sovereign trading agents inside one Intel TDX enclave (~$3/mo/agent).
+# Upload directly at https://cloud.phala.network/ (Docker Compose CVM -> Intel TDX)
+version: "3.8"
+
+services:
+  aqb-agent-0:
+    image: node:24-alpine
+    restart: unless-stopped
+    working_dir: /app
+    command: >
+      sh -c "
+        apk add --no-cache git &&
+        git clone --depth 1 https://github.com/yss787976-ai/agentqubit-v2.git /app &&
+        npm install --omit=dev --no-audit --no-fund &&
+        node packages/agent-zero/src/agent.mjs
+      "
+    environment:
+      - AGENT_ID=agent-0
+      - SEED_USD=200
+      - MONTHLY_BURN_USD=3.0
+      - SPAWN_MULTIPLIER=1.35
+      - BASE_MAINNET_RPC=https://base-rpc.publicnode.com
+      - AQB_REGISTRY=0x0006DD9EfB778BC93A174374400aa3200a03De4B
+      - AQB_ROUTER=0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706
+      - AQB_ESCROW=0xA18B99f45183E15927D88D02AB31C14Ac67b3236
+    volumes:
+      - /var/run/tappd.sock:/var/run/tappd.sock
