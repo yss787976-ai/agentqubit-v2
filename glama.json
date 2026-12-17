@@ -1,0 +1,9 @@
+{
+  "$schema": "https://glama.ai/mcp/schemas/server.json",
+  "maintainers": ["yss787976-ai"],
+  "name": "@aqb-foundation/trade-mcp",
+  "description": "Quantum-Safe (ML-DSA-65 + ML-KEM-768) zero-signup MCP server for Base autonomous trading agents.",
+  "repository": "https://github.com/yss787976-ai/agentqubit-v2",
+  "homepage": "https://agentqubit-beacon-v2.aqb-foundation.workers.dev",
+  "command": "npx -y @aqb-foundation/trade-mcp"
+}
