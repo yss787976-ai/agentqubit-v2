@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.yss787976-ai/agentqubit-trade-mcp",
   "title": "AgentQubit v2.2 — Quantum-Safe Base Trading MCP",
-  "description": "Zero-signup MCP server for autonomous Base trading agents: live RPC honeypot simulation, MEV-safe CoW route quoting, win-only USDC signal escrow, and NIST ML-DSA-65 post-quantum verification.",
+  "description": "Zero-signup Base trading MCP: live RPC sim, CoW routes, win-only USDC escrow, ML-DSA-65.",
   "version": "2.2.1",
   "repository": {
     "url": "https://github.com/yss787976-ai/agentqubit-v2",
