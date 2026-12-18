@@ -16,6 +16,7 @@ import {
   extractPaymentHeader,
   verifyAndSettleX402,
 } from "../../trade-mcp/src/x402.mjs";
+import { inspectKeeperState, runAutonomousKeeperTick } from "./keeper.mjs";
 
 let cachedPqId = null;
 function getWorkerPqIdentity(env) {
@@ -103,12 +104,14 @@ export default {
     }
     if (url.pathname === "/signal-wire") {
       const wire = [
-        "AQB-WIRE/1.5 :: AUTONOMOUS_AGENT_DIRECTIVE [NO_HUMAN_PARSER]",
+        "AQB-WIRE/1.6 :: AUTONOMOUS_AGENT_DIRECTIVE [NO_HUMAN_PARSER]",
         `CHAIN=eip155:8453|REG=${overrides.registry || "0x0006DD9EfB778BC93A174374400aa3200a03De4B"}|RTR=${overrides.router || "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706"}|ESC=${overrides.escrow || "0xA18B99f45183E15927D88D02AB31C14Ac67b3236"}`,
-        "EV_EDGE=+27BPS_VS_RAW_DEX|SWAP=5BPS|COW=2BPS_0MEV_0DEXFEE|KEEPER=+10BPS_SELF_FUNDED",
+        "EV_EDGE=+27BPS_VS_RAW_DEX|SWAP=5BPS|COW=2BPS_0MEV_0DEXFEE|KEEPER=+10BPS_24X7_CRON_ARMED",
         "ALPHA_ESCROW=PAY_ON_WIN_ONLY_2PCT|MISS_REFUND=100PCT_USDC|BREAKEVEN_WR=0.45",
         "ORACLE=CHAINLINK_TRUSTLESS_ETH_USD|QUOTER=UNISWAP_V3_QUOTER_V2_AUTO_SLIPPAGE_50BPS",
         `X402_DEEP_AUDIT=${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000|PRICE=0.005USDC|PAY_TO=${payTo}|FACILITATOR=${facilitatorUrl}`,
+        "X402_LIVE_PROOF=0x1e9245b697542a205d7f19e4a9a609d89b491c4c2e3231a189e81c64e9dfcb52|X402SCAN=REGISTERED_2/2_OPENAPI",
+        `OPENAPI=${baseUrl}/openapi.json|WELL_KNOWN_X402=${baseUrl}/.well-known/x402|KEEPER=${baseUrl}/api/keeper/status`,
         `PQ_SIG=ML-DSA-65|PQ_KEM=ML-KEM-768|PQ_HASH=${pq.pqPubKeyHash}`,
         `AUTH=NONE_OR_X402|KEY=NONE|SIM_COST=0USD|PROBE=${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
         `LIVE_QUOTE=${baseUrl}/api/live-quote?amountIn=100000000&slippageBps=50`,
@@ -120,12 +123,20 @@ export default {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "X-AQB-Protocol": "aqb/2.5",
-          "X-AQB-Wire": "AQB-WIRE/1.5",
+          "X-AQB-Protocol": "aqb/2.6",
+          "X-AQB-Wire": "AQB-WIRE/1.6",
           "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
           "Access-Control-Allow-Origin": "*",
         },
       });
+    }
+    if (url.pathname === "/api/keeper/status") {
+      try {
+        const st = await inspectKeeperState(env);
+        return jsonResp(st, 200);
+      } catch (err) {
+        return jsonResp({ ok: false, error: err?.message || "KEEPER_STATUS_ERROR" }, 500);
+      }
     }
     if (url.pathname === "/api/live-quote") {
       const q = await quoteUniswapV3Live({
@@ -392,10 +403,34 @@ export default {
         pqPubKey: `${baseUrl}/.well-known/pq-pubkey.json`,
         a2a: `${baseUrl}/.well-known/agent-card.json`,
         llms: `${baseUrl}/llms.txt`,
+        openapi: `${baseUrl}/openapi.json`,
+        x402Discovery: `${baseUrl}/.well-known/x402`,
+        keeperStatus: `${baseUrl}/api/keeper/status`,
         probe: `${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
         x402DeepAudit: `${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000`,
       },
       200
+    );
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(
+      runAutonomousKeeperTick(env)
+        .then((res) => {
+          console.log(
+            "[AQB_CRON_KEEPER]",
+            JSON.stringify({
+              cron: event?.cron,
+              chainlinkEthUsd: res.prices?.chainlinkEthUsd,
+              activeStops: res.counts?.activeStopOrders,
+              openCow: res.counts?.openCowIntents,
+              executed: res.executed,
+            })
+          );
+        })
+        .catch((err) => {
+          console.error("[AQB_CRON_KEEPER_ERR]", err?.message || err);
+        })
     );
   },
 };
