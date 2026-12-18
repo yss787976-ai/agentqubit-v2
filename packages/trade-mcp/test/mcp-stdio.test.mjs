@@ -69,6 +69,7 @@ test("Live MCP Stdio JSON-RPC handshake: initialize -> tools/list -> tools/call(
     const listResp = await waitForId(2);
     const toolNames = listResp.result.tools.map((t) => t.name).sort();
     assert.deepEqual(toolNames, [
+      "aqb_build_tx",
       "aqb_discover",
       "aqb_pq_verify",
       "aqb_quote_route",
@@ -102,6 +103,22 @@ test("Live MCP Stdio JSON-RPC handshake: initialize -> tools/list -> tools/call(
     const quote = JSON.parse(quoteResp.result.content[0].text);
     assert.equal(quote.ok, true);
     assert.ok(quote.expectedEdgeVsRawDexBps > 20);
+
+    // 5. Call aqb_build_tx (v2.3.0 ready-to-sign Base Mainnet calldata)
+    send({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "tools/call",
+      params: {
+        name: "aqb_build_tx",
+        arguments: { action: "safe_swap", amountIn: "100000000", minAmountOut: "1" },
+      },
+    });
+    const txResp = await waitForId(5);
+    const txObj = JSON.parse(txResp.result.content[0].text);
+    assert.equal(txObj.ok, true);
+    assert.equal(txObj.chainId, 8453);
+    assert.equal(txObj.steps.length, 2);
   } finally {
     child.kill();
   }

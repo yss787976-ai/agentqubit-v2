@@ -5,10 +5,11 @@ import { z } from "zod";
 import { buildBeaconPayload } from "./beacon.mjs";
 import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow } from "./simulator.mjs";
 import { verifyPayloadPq } from "./pq.mjs";
+import { buildAgentTransaction } from "./txbuilder.mjs";
 
 const server = new McpServer({
   name: "@aqb-foundation/trade-mcp",
-  version: "2.2.0",
+  version: "2.3.0",
 });
 
 // Tool 1: Machine-native discovery beacon
@@ -91,6 +92,41 @@ server.tool(
     return {
       content: [{ type: "text", text: JSON.stringify(res) }],
     };
+  }
+);
+
+// Tool 6: Ready-to-sign Base Mainnet EVM calldata builder (bridges discovery -> live on-chain execution)
+server.tool(
+  "aqb_build_tx",
+  "Builds ready-to-sign Base Mainnet (chain 8453) EVM calldata for executeSafeSwap (5 bps), submitCoWIntent (2 bps), createStopOrder (+10 bps keeper), setRiskPolicy, or SignalEscrow.",
+  {
+    action: z
+      .enum(["safe_swap", "cow_intent", "stop_order", "set_risk_policy", "publish_signal", "buy_signal"])
+      .describe("Target on-chain protocol action"),
+    tokenIn: z.string().optional().describe("ERC-20 input token on Base (defaults to USDC)"),
+    tokenOut: z.string().optional().describe("ERC-20 output token on Base (defaults to WETH)"),
+    amountIn: z.string().optional().describe("Exact integer token units as string (e.g. '100000000' for 100 USDC)"),
+    minAmountOut: z.string().optional().describe("Minimum output units as string for slippage/tax guard"),
+    ttlSeconds: z.string().optional().describe("CoW intent TTL in seconds (default 300)"),
+    triggerPrice1e18: z.string().optional().describe("Stop-order trigger price scaled by 1e18"),
+    triggerBelow: z.boolean().optional().describe("true = Stop-Loss, false = Take-Profit"),
+    keeperBountyBps: z.number().int().min(0).max(100).optional().describe("Self-funded keeper bounty in bps (default 10)"),
+    maxTradeAmountIn: z.string().optional().describe("Max trade size for set_risk_policy"),
+    dailyLossLimit: z.string().optional().describe("Daily drawdown circuit breaker limit for set_risk_policy"),
+    signalId: z.string().optional().describe("Signal ID for buy_signal"),
+    priceUsdc: z.string().optional().describe("USDC price in 6-decimal units (e.g. '1000000' = $1)"),
+    targetMoveBps: z.number().int().optional().describe("Target price move in bps for publish_signal (default 150)"),
+    isLong: z.boolean().optional().describe("Direction for publish_signal"),
+    durationSeconds: z.string().optional().describe("Signal validity duration in seconds"),
+    payloadHash: z.string().optional().describe("32-byte hash of ML-DSA-65 signed alpha payload"),
+  },
+  async (args) => {
+    try {
+      const tx = buildAgentTransaction(args);
+      return { content: [{ type: "text", text: JSON.stringify(tx) }] };
+    } catch (err) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: err.message }) }] };
+    }
   }
 );
 

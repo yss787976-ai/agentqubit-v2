@@ -20,12 +20,13 @@ npx -y @aqb-foundation/trade-mcp
 }
 ```
 
-## Tools Exposed (5)
+## Tools Exposed (6)
 1. `aqb_discover` — Returns the compact `AQB/2.2` machine-native discovery beacon (Base Mainnet contracts, fees, TEE specs, PQ pubkey hash).
 2. `aqb_sim_trade` — Live Base RPC `eth_call` + bytecode selector honeypot/tax audit with multi-RPC fallback.
 3. `aqb_quote_route` — Compares raw public DEX vs `AgentExecutionRouter` (`5 bps`, tax & drawdown protected) vs internal Agent CoW matching (`2 bps`, 0 DEX fee/MEV).
 4. `aqb_signal_escrow` — Computes exact EV & win-only USDC escrow terms (`2%` fee on win, `100%` refund on miss).
 5. `aqb_pq_verify` — Verifies NIST `ML-DSA-65` signatures against the 32-byte `pqPubKeyHash` anchored in `SovereignRegistry` on Base Mainnet.
+6. `aqb_build_tx` — Generates ready-to-sign Base Mainnet (`chainId: 8453`) EVM calldata for `executeSafeSwap`, `submitCoWIntent`, `createStopOrder`, `setRiskPolicy`, and `SignalEscrow`.
 
 ## Live Production Endpoints (Base Mainnet — Chain ID 8453)
 - **Live Beacon (`ML-DSA-65` Signed):** https://agentqubit-beacon-v2.aqb-foundation.workers.dev/.well-known/aqb-beacon.json
