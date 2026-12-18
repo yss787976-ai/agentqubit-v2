@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.yss787976-ai/agentqubit-trade-mcp",
   "title": "AgentQubit v2.5 — Quantum-Safe Base Trading & x402 MCP",
-  "description": "Quantum-safe Base MCP: x402 USDC deep audit, QuoterV2 live quotes, honeypot sim, calldata & ML-DSA-65.",
+  "description": "Quantum-safe Base MCP: x402 USDC audit, QuoterV2 live quotes, honeypot sim & ML-DSA-65.",
   "version": "2.5.0",
   "repository": {
     "url": "https://github.com/yss787976-ai/agentqubit-v2",
