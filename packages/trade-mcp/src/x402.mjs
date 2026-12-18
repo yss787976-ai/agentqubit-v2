@@ -251,9 +251,14 @@ export function buildOpenApiSpec(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP
     openapi: "3.1.0",
     info: {
       title: "AgentQubit Quantum-Safe Base Execution & Deep Audit API",
-      version: "2.5.0",
+      version: "2.6.0",
       description:
         "Machine-native Base Mainnet (eip155:8453) honeypot bytecode auditor, live Uniswap V3 QuoterV2 minAmountOut calculator, MEV/CoW calldata builder, and ML-DSA-65 post-quantum signed trade execution API.",
+      contact: {
+        name: "AgentQubit Protocol",
+        url: "https://github.com/yss787976-ai/agentqubit-v2",
+        email: "yss787976-ai@users.noreply.github.com",
+      },
       "x-guidance":
         "Call GET /api/audit/deep ($0.005 USDC via x402 on Base eip155:8453) for an atomic pre-trade audit + ready-to-sign calldata bundle signed with ML-DSA-65. Free zero-auth discovery endpoints: /probe, /api/live-quote, /signal-wire, /.well-known/aqb-beacon.json.",
     },

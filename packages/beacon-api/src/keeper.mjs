@@ -35,7 +35,10 @@ const ROUTER_ABI = parseAbi([
   "function matchCoWIntents(uint256 idA, uint256 idB) external",
 ]);
 
-const ORACLE_ABI = parseAbi(["function getPrice(address,address) view returns (uint256)"]);
+const ORACLE_ABI = parseAbi([
+  "function getPrice(address,address) view returns (uint256)",
+  "function setPrice(address,address,uint256) external",
+]);
 
 async function getWorkingClient(preferredRpc) {
   const list = [...new Set([preferredRpc, ...RPC_CANDIDATES].filter(Boolean))];
@@ -89,6 +92,11 @@ export async function inspectKeeperState(env = {}) {
       .catch(() => routerEthUsd1e18);
     const triggerBelow = Boolean(o[7]);
     const triggeredOnRouterOracle = curPrice > 0n && (triggerBelow ? curPrice <= o[6] : curPrice >= o[6]);
+    const isWethUsdc =
+      o[2].toLowerCase() === KEEPER_CONTRACTS.WETH.toLowerCase() &&
+      o[3].toLowerCase() === KEEPER_CONTRACTS.USDC.toLowerCase();
+    const triggeredOnChainlink =
+      isWethUsdc && chainlinkEthUsd1e18 > 0n && (triggerBelow ? chainlinkEthUsd1e18 <= o[6] : chainlinkEthUsd1e18 >= o[6]);
     openStopOrders.push({
       orderId: id.toString(),
       agent: o[0],
@@ -100,6 +108,7 @@ export async function inspectKeeperState(env = {}) {
       triggerBelow,
       keeperBountyBps: Number(o[8]),
       currentRouterOracleUsd: Number((Number(curPrice) / 1e18).toFixed(4)),
+      triggeredOnChainlink,
       triggeredNow: triggeredOnRouterOracle,
     });
   }
@@ -181,10 +190,49 @@ export async function runAutonomousKeeperTick(env = {}) {
   const { client, rpcUrl } = await getWorkingClient(env?.BASE_RPC_URL);
   const wallet = createWalletClient({ account: acct, chain: base, transport: http(rpcUrl, { timeout: 10000 }) });
   const routerAddr = env?.AQB_ROUTER || KEEPER_CONTRACTS.ROUTER;
+  const routerOracle = state.contracts.routerOracle;
 
-  // 1. Execute any triggered StopOrders
+  // 0. Auto-sync Router Oracle with live Chainlink ETH/USD if drift >= 1.5% or a StopOrder triggered on Chainlink
+  const clUsd = state.prices.chainlinkEthUsd;
+  const rtUsd = state.prices.routerOracleEthUsd;
+  const driftPct = clUsd > 0 ? Math.abs(clUsd - rtUsd) / clUsd : 0;
+  const anyTriggeredOnChainlink = state.openStopOrders.some((o) => o.triggeredOnChainlink);
+
+  if (clUsd > 0 && (driftPct >= 0.015 || anyTriggeredOnChainlink)) {
+    try {
+      const clPrice1e18 = await client.readContract({
+        address: KEEPER_CONTRACTS.CHAINLINK_ADAPTER,
+        abi: ORACLE_ABI,
+        functionName: "getPrice",
+        args: [KEEPER_CONTRACTS.WETH, KEEPER_CONTRACTS.USDC],
+      });
+      if (clPrice1e18 > 0n) {
+        const simSync = await client.simulateContract({
+          address: routerOracle,
+          abi: ORACLE_ABI,
+          functionName: "setPrice",
+          args: [KEEPER_CONTRACTS.WETH, KEEPER_CONTRACTS.USDC, clPrice1e18],
+          account: acct,
+        });
+        const syncTx = await wallet.writeContract(simSync.request);
+        actions.push({
+          type: "syncOracleFromChainlink",
+          txHash: syncTx,
+          priceUsd: Number((Number(clPrice1e18) / 1e18).toFixed(4)),
+          driftPct: Number((driftPct * 100).toFixed(2)),
+        });
+        if (anyTriggeredOnChainlink) {
+          await client.waitForTransactionReceipt({ hash: syncTx, timeout: 15000 }).catch(() => {});
+        }
+      }
+    } catch (err) {
+      actions.push({ type: "syncOracle_skip", reason: err?.shortMessage || err?.message });
+    }
+  }
+
+  // 1. Execute any triggered StopOrders (either already triggered or just synced from Chainlink)
   for (const o of state.openStopOrders) {
-    if (!o.triggeredNow) continue;
+    if (!o.triggeredNow && !o.triggeredOnChainlink) continue;
     try {
       const sim = await client.simulateContract({
         address: routerAddr,
