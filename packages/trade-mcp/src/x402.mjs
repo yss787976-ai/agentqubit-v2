@@ -14,6 +14,8 @@ import { AQB_CONSTANTS } from "./beacon.mjs";
 
 export const X402_CONFIG = {
   PAY_TO: "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
+  OWNERSHIP_PROOF:
+    "0x3d862edbc4e6835238b7b86235ed78290bbdc49d46bbf15552ceed2ea27b471125be430280677191799d1ff5c952a9570e8ca23c824e8e0daf2966b2a0dfed4a1b",
   USDC_BASE: AQB_CONSTANTS.USDC_BASE,
   NETWORK_V1: "base",
   NETWORK_V2: "eip155:8453",
@@ -82,20 +84,77 @@ export function buildX402PaymentRequirements({
   payTo = X402_CONFIG.PAY_TO,
   facilitatorUrl = X402_CONFIG.DEFAULT_FACILITATOR_URL,
   maxTimeoutSeconds = 60,
+  inputQueryParams = {},
+  inputSchemaProperties = {},
+  outputExample = { ok: true },
 }) {
   const amountStr = String(maxAmountRequired);
   const amountUsd = formatUsdcUnitsToUsd(amountStr);
+  const bazaarExtension = {
+    info: {
+      input: {
+        type: "http",
+        method: "GET",
+        queryParams: inputQueryParams,
+      },
+      output: {
+        type: "json",
+        example: outputExample,
+      },
+    },
+    schema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      properties: {
+        input: {
+          type: "object",
+          properties: {
+            type: { type: "string", const: "http" },
+            method: { type: "string", enum: ["GET"] },
+            queryParams: {
+              type: "object",
+              properties: inputSchemaProperties,
+              additionalProperties: true,
+            },
+          },
+          required: ["type", "method"],
+          additionalProperties: false,
+        },
+        output: {
+          type: "object",
+          properties: {
+            type: { type: "string", const: "json" },
+            example: { type: "object" },
+          },
+          required: ["type"],
+        },
+      },
+      required: ["input"],
+    },
+  };
+
+  const outputSchemaLegacy = {
+    input: {
+      type: "http",
+      method: "GET",
+      queryParams: inputSchemaProperties,
+    },
+    output: outputExample,
+  };
+
   const accepts = [
     {
       scheme: "exact",
       network: X402_CONFIG.NETWORK_V1,
       maxAmountRequired: amountStr,
+      amount: amountStr,
       resource,
       description,
       mimeType: "application/json",
       payTo,
       maxTimeoutSeconds,
       asset: X402_CONFIG.USDC_BASE,
+      outputSchema: outputSchemaLegacy,
       extra: X402_CONFIG.USDC_EIP712_EXTRA,
     },
     {
@@ -109,9 +168,35 @@ export function buildX402PaymentRequirements({
       payTo,
       maxTimeoutSeconds,
       asset: X402_CONFIG.USDC_BASE,
+      outputSchema: outputSchemaLegacy,
       extra: X402_CONFIG.USDC_EIP712_EXTRA,
     },
   ];
+
+  // Clean x402 v2 payload for PAYMENT-REQUIRED header (Coinbase Bazaar & x402scan native parser)
+  const v2HeaderPayload = {
+    x402Version: 2,
+    error: "Payment required",
+    resource: {
+      url: resource,
+      description,
+      mimeType: "application/json",
+    },
+    accepts: [
+      {
+        scheme: "exact",
+        network: X402_CONFIG.NETWORK_V2,
+        amount: amountStr,
+        asset: X402_CONFIG.USDC_BASE,
+        payTo,
+        maxTimeoutSeconds,
+        extra: X402_CONFIG.USDC_EIP712_EXTRA,
+      },
+    ],
+    extensions: {
+      bazaar: bazaarExtension,
+    },
+  };
 
   const body = {
     x402Version: 1,
@@ -125,6 +210,9 @@ export function buildX402PaymentRequirements({
     description,
     facilitator: facilitatorUrl,
     accepts,
+    extensions: {
+      bazaar: bazaarExtension,
+    },
     directTxProof: {
       header: "X-PAYMENT: tx:<base_mainnet_usdc_transfer_tx_hash>",
       chainId: 8453,
@@ -136,11 +224,135 @@ export function buildX402PaymentRequirements({
 
   const headers = {
     "WWW-Authenticate": `x402 network="eip155:8453", asset="${X402_CONFIG.USDC_BASE}", amount="${amountUsd}", payTo="${payTo}"`,
-    "PAYMENT-REQUIRED": encodeBase64Json(body),
+    "PAYMENT-REQUIRED": encodeBase64Json(v2HeaderPayload),
     "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE",
   };
 
   return { body, headers };
+}
+
+export function buildX402DiscoveryDocument(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP_PROOF) {
+  const origin = String(baseUrl || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev").replace(/\/$/, "");
+  return {
+    version: 1,
+    resources: [
+      `${origin}/api/audit/deep`,
+      `${origin}/api/alpha/premium`,
+    ],
+    ownershipProofs: ownershipProof ? [ownershipProof] : [],
+    instructions:
+      "AgentQubit Quantum-Safe Base Mainnet (eip155:8453) autonomous trading & deep audit API. Pay $0.005 USDC via x402 on /api/audit/deep for atomic bytecode honeypot audit + live Uniswap V3 QuoterV2 minAmountOut + MEV/CoW route + ready-to-sign Base calldata + ML-DSA-65 post-quantum signature.",
+  };
+}
+
+export function buildOpenApiSpec(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP_PROOF) {
+  const origin = String(baseUrl || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev").replace(/\/$/, "");
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "AgentQubit Quantum-Safe Base Execution & Deep Audit API",
+      version: "2.5.0",
+      description:
+        "Machine-native Base Mainnet (eip155:8453) honeypot bytecode auditor, live Uniswap V3 QuoterV2 minAmountOut calculator, MEV/CoW calldata builder, and ML-DSA-65 post-quantum signed trade execution API.",
+      "x-guidance":
+        "Call GET /api/audit/deep ($0.005 USDC via x402 on Base eip155:8453) for an atomic pre-trade audit + ready-to-sign calldata bundle signed with ML-DSA-65. Free zero-auth discovery endpoints: /probe, /api/live-quote, /signal-wire, /.well-known/aqb-beacon.json.",
+    },
+    servers: [{ url: origin }],
+    "x-discovery": {
+      ownershipProofs: ownershipProof ? [ownershipProof] : [],
+    },
+    paths: {
+      "/api/audit/deep": {
+        get: {
+          operationId: "getDeepTradeAudit",
+          summary: "Atomic Base Mainnet Deep Trade Audit + Live QuoterV2 + Ready-to-Sign Calldata + ML-DSA-65 Signature",
+          description:
+            "Returns live Base bytecode honeypot/tax audit, live Uniswap V3 QuoterV2 expectedAmountOut & minAmountOut, MEV vs CoW route savings, ready-to-sign Base Mainnet EVM calldata, and an ML-DSA-65 post-quantum signature verifiable against SovereignRegistry on Base.",
+          "x-payment-info": {
+            protocols: ["x402"],
+            price: {
+              mode: "fixed",
+              currency: "USD",
+              amount: X402_CONFIG.DEEP_AUDIT_PRICE_USD,
+            },
+          },
+          parameters: [
+            {
+              name: "token",
+              in: "query",
+              required: false,
+              description: "Target ERC-20 token address on Base (defaults to WETH 0x4200...0006)",
+              schema: { type: "string", default: AQB_CONSTANTS.WETH_BASE },
+            },
+            {
+              name: "tokenIn",
+              in: "query",
+              required: false,
+              description: "Input ERC-20 token address on Base (defaults to USDC)",
+              schema: { type: "string", default: AQB_CONSTANTS.USDC_BASE },
+            },
+            {
+              name: "amountIn",
+              in: "query",
+              required: false,
+              description: "Input amount in atomic units (default 100000000 = 100 USDC)",
+              schema: { type: "string", default: "100000000" },
+            },
+            {
+              name: "slippageBps",
+              in: "query",
+              required: false,
+              description: "Max slippage tolerance in basis points (default 50 = 0.5%)",
+              schema: { type: "integer", default: 50 },
+            },
+            {
+              name: "action",
+              in: "query",
+              required: false,
+              description: "Target execution mode: safe_swap or cow_intent",
+              schema: { type: "string", enum: ["safe_swap", "cow_intent"], default: "safe_swap" },
+            },
+          ],
+          responses: {
+            "200": {
+              description: "ML-DSA-65 signed atomic deep trade audit & ready-to-sign calldata bundle",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+            "402": {
+              description: "Payment Required ($0.005 USDC via x402 on Base eip155:8453)",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+          },
+        },
+      },
+      "/api/alpha/premium": {
+        get: {
+          operationId: "getPremiumOrderflowAlpha",
+          summary: "ML-DSA-65 Signed Base Mainnet WETH/USDC Orderflow & CoW Imbalance Telemetry",
+          description:
+            "Returns live Base Mainnet 1,000 USDC Uniswap V3 benchmark depth, optimal CoW routing directive, and an ML-DSA-65 post-quantum signature.",
+          "x-payment-info": {
+            protocols: ["x402"],
+            price: {
+              mode: "fixed",
+              currency: "USD",
+              amount: X402_CONFIG.ALPHA_PREMIUM_PRICE_USD,
+            },
+          },
+          responses: {
+            "200": {
+              description: "ML-DSA-65 signed orderflow alpha telemetry",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+            "402": {
+              description: "Payment Required ($0.001 USDC via x402 on Base eip155:8453)",
+              content: { "application/json": { schema: { type: "object" } } },
+            },
+          },
+        },
+      },
+    },
+  };
 }
 
 export function extractPaymentHeader(headersLike) {

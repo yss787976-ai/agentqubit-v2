@@ -11,6 +11,8 @@ import { generatePqIdentity, signPayloadPq } from "../../trade-mcp/src/pq.mjs";
 import {
   X402_CONFIG,
   buildX402PaymentRequirements,
+  buildX402DiscoveryDocument,
+  buildOpenApiSpec,
   extractPaymentHeader,
   verifyAndSettleX402,
 } from "../../trade-mcp/src/x402.mjs";
@@ -38,6 +40,7 @@ function jsonResp(obj, status = 200, extraHeaders = {}) {
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
       "Access-Control-Allow-Headers": "Content-Type, X-PAYMENT, PAYMENT-SIGNATURE",
       "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-AQB-PQ-Alg, X-AQB-PQ-KeyHash",
+      "Link": '</openapi.json>; rel="service-desc"; type="application/vnd.oai.openapi+json"',
       ...extraHeaders,
     },
   });
@@ -91,6 +94,12 @@ export default {
     }
     if (url.pathname === "/.well-known/agent-card.json") {
       return jsonResp(buildAgentCard(overrides));
+    }
+    if (url.pathname === "/.well-known/x402" || url.pathname === "/.well-known/x402.json") {
+      return jsonResp(buildX402DiscoveryDocument(baseUrl));
+    }
+    if (url.pathname === "/openapi.json") {
+      return jsonResp(buildOpenApiSpec(baseUrl));
     }
     if (url.pathname === "/signal-wire") {
       const wire = [
@@ -189,11 +198,32 @@ export default {
     // x402 PAID ENDPOINT #1: Atomic Deep Trade Audit + Live QuoterV2 + Ready-to-Sign Calldata + ML-DSA-65 Signature ($0.005 USDC)
     if (url.pathname === "/api/audit/deep") {
       const reqSpec = buildX402PaymentRequirements({
-        resource: request.url,
+        resource: `${baseUrl}/api/audit/deep`,
         description: "AgentQubit Atomic Deep Audit: live bytecode honeypot check + Uniswap V3 QuoterV2 minAmountOut + MEV/CoW route + ready-to-sign Base calldata + ML-DSA-65 PQ signature",
         maxAmountRequired: X402_CONFIG.DEEP_AUDIT_PRICE_UNITS,
         payTo,
         facilitatorUrl,
+        inputQueryParams: {
+          token: AQB_CONSTANTS.WETH_BASE,
+          amountIn: "100000000",
+          slippageBps: "50",
+        },
+        inputSchemaProperties: {
+          token: { type: "string", description: "Target Base ERC-20 address (default WETH)" },
+          tokenIn: { type: "string", description: "Input Base ERC-20 address (default USDC)" },
+          amountIn: { type: "string", description: "Input atomic units (default 100000000 = 100 USDC)" },
+          slippageBps: { type: "string", description: "Max slippage bps (default 50)" },
+          action: { type: "string", enum: ["safe_swap", "cow_intent"], description: "Calldata action" },
+        },
+        outputExample: {
+          ok: true,
+          protocol: "aqb/2.5",
+          tier: "x402_deep_audit",
+          honeypotAudit: { verdict: "SAFE_TO_TRADE", riskScore: 0 },
+          liveQuoterV2: { expectedAmountOut: "50000000000000000", minAmountOut: "49750000000000000" },
+          readyToSignTx: { chainId: 8453, steps: [] },
+          pq_sig: { alg: "ML-DSA-65", signatureHex: "0x..." },
+        },
       });
 
       const paymentHeader = extractPaymentHeader(request.headers);
@@ -284,11 +314,20 @@ export default {
     // x402 PAID ENDPOINT #2: Premium Base Orderflow & CoW Alpha Feed ($0.001 USDC)
     if (url.pathname === "/api/alpha/premium") {
       const reqSpec = buildX402PaymentRequirements({
-        resource: request.url,
+        resource: `${baseUrl}/api/alpha/premium`,
         description: "High-frequency Base agent orderflow, live WETH/USDC Uniswap V3 depth, & CoW imbalance telemetry (ML-DSA-65 signed)",
         maxAmountRequired: X402_CONFIG.ALPHA_PREMIUM_PRICE_UNITS,
         payTo,
         facilitatorUrl,
+        inputQueryParams: {},
+        inputSchemaProperties: {},
+        outputExample: {
+          ok: true,
+          protocol: "aqb/2.5",
+          recommendedPair: "WETH/USDC",
+          optimalExecution: "SUBMIT_COW_INTENT_WITH_ROUTER_FALLBACK",
+          pq_sig: { alg: "ML-DSA-65", signatureHex: "0x..." },
+        },
       });
 
       const paymentHeader = extractPaymentHeader(request.headers);

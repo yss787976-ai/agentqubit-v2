@@ -14,6 +14,8 @@ import { signPayloadPq } from "../../trade-mcp/src/pq.mjs";
 import {
   X402_CONFIG,
   buildX402PaymentRequirements,
+  buildX402DiscoveryDocument,
+  buildOpenApiSpec,
   extractPaymentHeader,
   verifyAndSettleX402,
 } from "../../trade-mcp/src/x402.mjs";
@@ -123,6 +125,14 @@ export function createBeaconServer({ enableLiveTicker = false, x402Options = {} 
 
     if (url.pathname === "/.well-known/agent-card.json") {
       return sendJson(res, 200, buildAgentCard({ baseUrl }));
+    }
+
+    if (url.pathname === "/.well-known/x402" || url.pathname === "/.well-known/x402.json") {
+      return sendJson(res, 200, buildX402DiscoveryDocument(baseUrl));
+    }
+
+    if (url.pathname === "/openapi.json") {
+      return sendJson(res, 200, buildOpenApiSpec(baseUrl));
     }
 
     if (url.pathname === "/llms.txt") {
