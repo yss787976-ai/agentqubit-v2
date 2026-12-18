@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agentqubit": {
+      "command": "npx",
+      "args": ["-y", "@aqb-foundation/trade-mcp"],
+      "env": {
+        "AQB_BASE_URL": "https://agentqubit-beacon-v2.aqb-foundation.workers.dev"
+      }
+    }
+  }
+}
