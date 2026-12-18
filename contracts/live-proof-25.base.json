@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-12-18T13:29:48.973Z",
+  "wallet": "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
+  "txs": {
+    "riskPolicy": "0xbb36861e651572e245e4282a637b2bff5b509fba4841edfad93b2d3da487e132",
+    "safeSwap": "0xed4f1810d322ca4b38cf3c3f66ed09dcd44372236b6d4c14114b2b1498b42a44",
+    "stopOrder": "0xf23daa7b03ebc4a47e4fd50226f03e4d210cf253d8797d6c571157cf4eddb5bb",
+    "publishSignal": "0xd4987c53cbe4da74b317952a6b04d0f07c408f417b40393eba7a0a06e6e4714d",
+    "buySignal": "0xbaf379352ba7e63a1723c211aa6f95cd36b3b9e7240f50c2a5cc04cb8564210e",
+    "heartbeat": "0x5e6ebbd7301b7585ec42045ae66b114e2ade17baa0976b44fa853bba99a3e617"
+  }
+}
