@@ -3,13 +3,13 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import { buildBeaconPayload } from "./beacon.mjs";
-import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow } from "./simulator.mjs";
+import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow, quoteUniswapV3Live } from "./simulator.mjs";
 import { verifyPayloadPq } from "./pq.mjs";
 import { buildAgentTransaction } from "./txbuilder.mjs";
 
 const server = new McpServer({
   name: "@aqb-foundation/trade-mcp",
-  version: "2.3.0",
+  version: "2.4.0",
 });
 
 // Tool 1: Machine-native discovery beacon
@@ -95,10 +95,10 @@ server.tool(
   }
 );
 
-// Tool 6: Ready-to-sign Base Mainnet EVM calldata builder (bridges discovery -> live on-chain execution)
+// Tool 6: Ready-to-sign Base Mainnet EVM calldata builder with automatic live QuoterV2 slippage protection
 server.tool(
   "aqb_build_tx",
-  "Builds ready-to-sign Base Mainnet (chain 8453) EVM calldata for executeSafeSwap (5 bps), submitCoWIntent (2 bps), createStopOrder (+10 bps keeper), setRiskPolicy, or SignalEscrow.",
+  "Builds ready-to-sign Base Mainnet (chain 8453) EVM calldata. If minAmountOut is omitted on safe_swap/cow_intent, automatically queries live Uniswap V3 QuoterV2 on Base to compute slippage-protected minAmountOut.",
   {
     action: z
       .enum(["safe_swap", "cow_intent", "stop_order", "set_risk_policy", "publish_signal", "buy_signal"])
@@ -106,7 +106,8 @@ server.tool(
     tokenIn: z.string().optional().describe("ERC-20 input token on Base (defaults to USDC)"),
     tokenOut: z.string().optional().describe("ERC-20 output token on Base (defaults to WETH)"),
     amountIn: z.string().optional().describe("Exact integer token units as string (e.g. '100000000' for 100 USDC)"),
-    minAmountOut: z.string().optional().describe("Minimum output units as string for slippage/tax guard"),
+    minAmountOut: z.string().optional().describe("Optional minimum output units; if omitted on swaps, auto-computed via live Base Uniswap V3 QuoterV2"),
+    slippageBps: z.number().int().min(1).max(1000).optional().describe("Max slippage in bps for auto QuoterV2 calculation (default 50 = 0.5%)"),
     ttlSeconds: z.string().optional().describe("CoW intent TTL in seconds (default 300)"),
     triggerPrice1e18: z.string().optional().describe("Stop-order trigger price scaled by 1e18"),
     triggerBelow: z.boolean().optional().describe("true = Stop-Loss, false = Take-Profit"),
@@ -122,7 +123,21 @@ server.tool(
   },
   async (args) => {
     try {
-      const tx = buildAgentTransaction(args);
+      let liveQuote = null;
+      const finalArgs = { ...args };
+      if ((args.action === "safe_swap" || args.action === "cow_intent") && !args.minAmountOut && args.amountIn) {
+        liveQuote = await quoteUniswapV3Live({
+          tokenIn: args.tokenIn,
+          tokenOut: args.tokenOut,
+          amountIn: args.amountIn,
+          slippageBps: args.slippageBps ?? 50,
+        });
+        if (liveQuote.ok) {
+          finalArgs.minAmountOut = liveQuote.minAmountOut;
+        }
+      }
+      const tx = buildAgentTransaction(finalArgs);
+      if (liveQuote) tx.liveQuoterV2 = liveQuote;
       return { content: [{ type: "text", text: JSON.stringify(tx) }] };
     } catch (err) {
       return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: err.message }) }] };

@@ -17,6 +17,13 @@ const ERC20_ABI = parseAbi([
   "function balanceOf(address) view returns (uint256)",
 ]);
 
+// Official Uniswap V3 QuoterV2 deployed on Base Mainnet
+export const BASE_QUOTER_V2 = "0x3d4e44Eb1374240CE5F1B871ab261CD16335B76a";
+
+const QUOTER_V2_ABI = parseAbi([
+  "function quoteExactInputSingle((address tokenIn, address tokenOut, uint256 amountIn, uint24 fee, uint160 sqrtPriceLimitX96) params) external returns (uint256 amountOut, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
+]);
+
 // Known high-risk 4-byte function selectors commonly found in honeypot / mutable-tax contracts
 const RISK_SELECTORS = [
   { name: "setTax / setFee", sig: "setFee(uint256)" },
@@ -235,5 +242,77 @@ export function evaluateSignalEscrow({ positionUsd, targetMoveBps, stopLossBps, 
       positiveEvForBuyer: buyerEvUsd > 0,
       minBreakEvenWinRatePct: Number(((lossHit / (winGain - signalPriceUsdc + lossHit)) * 100).toFixed(2)),
     },
+  };
+}
+
+/**
+ * Live Base Mainnet Uniswap V3 QuoterV2 eth_call simulation.
+ * Computes exact on-chain expectedAmountOut AND slippage-protected minAmountOut
+ * after deducting AgentExecutionRouter's 5 bps protocol fee.
+ */
+export async function quoteUniswapV3Live({
+  tokenIn = AQB_CONSTANTS.USDC_BASE,
+  tokenOut = AQB_CONSTANTS.WETH_BASE,
+  amountIn,
+  feeTier = 500,
+  slippageBps = 50,
+  rpcUrl = null,
+} = {}) {
+  const t0 = performance.now();
+  if (!isAddress(tokenIn) || !isAddress(tokenOut)) {
+    return { ok: false, error: "INVALID_TOKEN_ADDRESS" };
+  }
+  let rawAmountIn;
+  try {
+    rawAmountIn = BigInt(amountIn);
+    if (rawAmountIn <= 0n) throw new Error();
+  } catch {
+    return { ok: false, error: "INVALID_AMOUNT_IN" };
+  }
+
+  // Router takes 5 bps protocol fee before forwarding netIn to UniswapV3Adapter
+  const routerFee = (rawAmountIn * BigInt(AQB_CONSTANTS.SWAP_FEE_BPS)) / 10000n;
+  const netIn = rawAmountIn - routerFee;
+  const rpcCandidates = [...new Set([rpcUrl, ...BASE_RPC_URLS].filter(Boolean))];
+  let lastErr = null;
+
+  for (const url of rpcCandidates) {
+    const client = createPublicClient({ chain: base, transport: http(url, { timeout: 6000 }) });
+    try {
+      const sim = await client.simulateContract({
+        address: BASE_QUOTER_V2,
+        abi: QUOTER_V2_ABI,
+        functionName: "quoteExactInputSingle",
+        args: [{ tokenIn, tokenOut, amountIn: netIn, fee: Number(feeTier), sqrtPriceLimitX96: 0n }],
+      });
+      const [amountOut, , , gasEstimate] = sim.result;
+      const minAmountOut = (amountOut * BigInt(10000 - Number(slippageBps))) / 10000n;
+      return {
+        ok: true,
+        source: "live-base-uniswap-v3-quoter-v2",
+        quoter: BASE_QUOTER_V2,
+        rpcUsed: new URL(url).host,
+        tokenIn,
+        tokenOut,
+        feeTier: Number(feeTier),
+        slippageBps: Number(slippageBps),
+        amountIn: rawAmountIn.toString(),
+        routerFee: routerFee.toString(),
+        netAmountIn: netIn.toString(),
+        expectedAmountOut: amountOut.toString(),
+        minAmountOut: minAmountOut.toString(),
+        gasEstimate: gasEstimate.toString(),
+        latencyMs: Math.round(performance.now() - t0),
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  return {
+    ok: false,
+    source: "quoter-unreachable",
+    error: lastErr?.shortMessage || lastErr?.message || "ALL_RPCS_FAILED",
+    latencyMs: Math.round(performance.now() - t0),
   };
 }

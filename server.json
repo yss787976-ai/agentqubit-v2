@@ -1,9 +1,9 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
   "name": "io.github.yss787976-ai/agentqubit-trade-mcp",
-  "title": "AgentQubit v2.3 — Quantum-Safe Base Trading MCP",
-  "description": "Quantum-safe Base trading MCP: honeypot sim, MEV-safe CoW quotes, Base tx builder & ML-DSA-65.",
-  "version": "2.3.0",
+  "title": "AgentQubit v2.4 — Quantum-Safe Base Trading MCP",
+  "description": "Quantum-safe Base MCP: QuoterV2 live quotes, honeypot sim, Base tx builder & ML-DSA-65.",
+  "version": "2.4.0",
   "repository": {
     "url": "https://github.com/yss787976-ai/agentqubit-v2",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "npm",
       "identifier": "@aqb-foundation/trade-mcp",
-      "version": "2.3.0",
+      "version": "2.4.0",
       "transport": {
         "type": "stdio"
       },
