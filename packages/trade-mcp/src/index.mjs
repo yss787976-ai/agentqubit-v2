@@ -6,10 +6,11 @@ import { buildBeaconPayload } from "./beacon.mjs";
 import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow, quoteUniswapV3Live } from "./simulator.mjs";
 import { verifyPayloadPq } from "./pq.mjs";
 import { buildAgentTransaction } from "./txbuilder.mjs";
+import { buildX402PaymentRequirements, X402_CONFIG } from "./x402.mjs";
 
 const server = new McpServer({
   name: "@aqb-foundation/trade-mcp",
-  version: "2.4.0",
+  version: "2.5.0",
 });
 
 // Tool 1: Machine-native discovery beacon
@@ -139,6 +140,54 @@ server.tool(
       const tx = buildAgentTransaction(finalArgs);
       if (liveQuote) tx.liveQuoterV2 = liveQuote;
       return { content: [{ type: "text", text: JSON.stringify(tx) }] };
+    } catch (err) {
+      return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: err.message }) }] };
+    }
+  }
+);
+
+// Tool 7: x402 Deep Audit ($0.005 USDC) discovery & execution client
+server.tool(
+  "aqb_x402_deep_audit",
+  "Returns exact x402 Base Mainnet USDC ($0.005) payment requirements for the atomic Deep Audit + Live QuoterV2 + Ready-to-Sign Calldata + ML-DSA-65 signature bundle, or executes it directly if an X-PAYMENT header is supplied.",
+  {
+    token: z.string().optional().describe("Target ERC-20 token address on Base (default WETH)"),
+    amountIn: z.string().optional().describe("Input USDC units in 6 decimals (default '100000000' = $100)"),
+    slippageBps: z.number().int().min(1).max(1000).optional().describe("Slippage tolerance in bps (default 50)"),
+    paymentHeader: z.string().optional().describe("Optional x402 X-PAYMENT / PAYMENT-SIGNATURE header or 'tx:0x...' Base USDC proof"),
+    endpointBase: z.string().optional().describe("Optional beacon base URL"),
+  },
+  async ({ token, amountIn = "100000000", slippageBps = 50, paymentHeader, endpointBase }) => {
+    const base = (endpointBase || process.env.AQB_BASE_URL || "https://agentqubit-beacon-v2.aqb-foundation.workers.dev").replace(/\/$/, "");
+    const targetToken = token || "0x4200000000000000000000000000000000000006";
+    const resource = `${base}/api/audit/deep?token=${targetToken}&amountIn=${amountIn}&slippageBps=${slippageBps}`;
+
+    if (!paymentHeader) {
+      const req = buildX402PaymentRequirements({
+        resource,
+        description: "AgentQubit Atomic Deep Trade Audit: live bytecode honeypot check + Uniswap V3 QuoterV2 minAmountOut + MEV/CoW route + ready-to-sign Base calldata + ML-DSA-65 signature",
+        maxAmountRequired: X402_CONFIG.DEEP_AUDIT_PRICE_UNITS,
+      });
+      return { content: [{ type: "text", text: JSON.stringify(req.body) }] };
+    }
+
+    try {
+      const resp = await fetch(resource, {
+        headers: { "X-PAYMENT": paymentHeader },
+      });
+      const data = await resp.json();
+      return {
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify({
+              httpStatus: resp.status,
+              paymentResponse: resp.headers.get("x-payment-response") || null,
+              data,
+            }),
+          },
+        ],
+      };
     } catch (err) {
       return { content: [{ type: "text", text: JSON.stringify({ ok: false, error: err.message }) }] };
     }

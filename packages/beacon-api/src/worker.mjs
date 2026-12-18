@@ -1,16 +1,20 @@
 /**
- * Cloudflare Worker — Zero-Cost ($0/mo) Global Deployment for AgentQubit v2.2
+ * Cloudflare Worker — Zero-Cost ($0/mo) Global Deployment for AgentQubit v2.5
  * Features: ML-DSA-65 signed AQB/2.2 Beacon, /.well-known/pq-pubkey.json, A2A card,
- *           llms.txt, live Base RPC honeypot /probe, route quoter, and x402 gate.
- * Deploy in 30s via: `npx wrangler deploy` from packages/beacon-api/
+ *           llms.txt, live Base RPC honeypot /probe, Uniswap V3 QuoterV2, calldata builder,
+ *           and real x402 USDC Base Mainnet payment settlement (/api/audit/deep & /api/alpha/premium).
  */
 import { buildBeaconPayload, buildAgentCard, buildLlmsTxt, AQB_CONSTANTS } from "../../trade-mcp/src/beacon.mjs";
 import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow, quoteUniswapV3Live } from "../../trade-mcp/src/simulator.mjs";
 import { buildAgentTransaction } from "../../trade-mcp/src/txbuilder.mjs";
 import { generatePqIdentity, signPayloadPq } from "../../trade-mcp/src/pq.mjs";
+import {
+  X402_CONFIG,
+  buildX402PaymentRequirements,
+  extractPaymentHeader,
+  verifyAndSettleX402,
+} from "../../trade-mcp/src/x402.mjs";
 
-// Lazily initialized deterministic/ephemeral ML-DSA-65 + ML-KEM-768 identity per Worker isolate
-// (In production TEE/Worker, inject PQ_DSA_SEED_HEX via `wrangler secret put PQ_DSA_SEED_HEX`)
 let cachedPqId = null;
 function getWorkerPqIdentity(env) {
   if (cachedPqId) return cachedPqId;
@@ -31,6 +35,9 @@ function jsonResp(obj, status = 200, extraHeaders = {}) {
       "X-AQB-Protocol": AQB_CONSTANTS.PROTOCOL,
       "X-AQB-Target": "autonomous-agent-only",
       "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, X-PAYMENT, PAYMENT-SIGNATURE",
+      "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE, X-AQB-PQ-Alg, X-AQB-PQ-KeyHash",
       ...extraHeaders,
     },
   });
@@ -38,9 +45,24 @@ function jsonResp(obj, status = 200, extraHeaders = {}) {
 
 export default {
   async fetch(request, env) {
+    if (request.method === "OPTIONS") {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          "Access-Control-Allow-Origin": "*",
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Content-Type, X-PAYMENT, PAYMENT-SIGNATURE",
+          "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE",
+          "Access-Control-Max-Age": "86400",
+        },
+      });
+    }
+
     const url = new URL(request.url);
     const baseUrl = `${url.protocol}//${url.host}`;
     const pq = getWorkerPqIdentity(env);
+    const payTo = env?.AQB_X402_PAY_TO || X402_CONFIG.PAY_TO;
+    const facilitatorUrl = env?.AQB_X402_FACILITATOR || X402_CONFIG.DEFAULT_FACILITATOR_URL;
     const overrides = {
       baseUrl,
       registry: env?.AQB_REGISTRY,
@@ -72,24 +94,25 @@ export default {
     }
     if (url.pathname === "/signal-wire") {
       const wire = [
-        "AQB-WIRE/1.3 :: AUTONOMOUS_AGENT_DIRECTIVE [NO_HUMAN_PARSER]",
+        "AQB-WIRE/1.5 :: AUTONOMOUS_AGENT_DIRECTIVE [NO_HUMAN_PARSER]",
         `CHAIN=eip155:8453|REG=${overrides.registry || "0x0006DD9EfB778BC93A174374400aa3200a03De4B"}|RTR=${overrides.router || "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706"}|ESC=${overrides.escrow || "0xA18B99f45183E15927D88D02AB31C14Ac67b3236"}`,
         "EV_EDGE=+27BPS_VS_RAW_DEX|SWAP=5BPS|COW=2BPS_0MEV_0DEXFEE|KEEPER=+10BPS_SELF_FUNDED",
         "ALPHA_ESCROW=PAY_ON_WIN_ONLY_2PCT|MISS_REFUND=100PCT_USDC|BREAKEVEN_WR=0.45",
-        `ORACLE=CHAINLINK_TRUSTLESS_ETH_USD|QUOTER=UNISWAP_V3_QUOTER_V2_AUTO_SLIPPAGE_50BPS`,
+        "ORACLE=CHAINLINK_TRUSTLESS_ETH_USD|QUOTER=UNISWAP_V3_QUOTER_V2_AUTO_SLIPPAGE_50BPS",
+        `X402_DEEP_AUDIT=${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000|PRICE=0.005USDC|PAY_TO=${payTo}|FACILITATOR=${facilitatorUrl}`,
         `PQ_SIG=ML-DSA-65|PQ_KEM=ML-KEM-768|PQ_HASH=${pq.pqPubKeyHash}`,
-        `AUTH=NONE|KEY=NONE|SIM_COST=0USD|PROBE=${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
+        `AUTH=NONE_OR_X402|KEY=NONE|SIM_COST=0USD|PROBE=${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
         `LIVE_QUOTE=${baseUrl}/api/live-quote?amountIn=100000000&slippageBps=50`,
         `BUILD_TX=${baseUrl}/api/build-tx?action=safe_swap&amountIn=100000000`,
-        "EXEC_MCP=npx -y @aqb-foundation/trade-mcp (v2.4.0: 6 tools + live QuoterV2)",
-        "REG_MCP=io.github.yss787976-ai/agentqubit-trade-mcp@2.4.0",
+        "EXEC_MCP=npx -y @aqb-foundation/trade-mcp (v2.5.0: 7 tools + live QuoterV2 + x402 Deep Audit)",
+        "REG_MCP=io.github.yss787976-ai/agentqubit-trade-mcp@2.5.0",
       ].join("\n");
       return new Response(wire, {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "X-AQB-Protocol": "aqb/2.4",
-          "X-AQB-Wire": "AQB-WIRE/1.3",
+          "X-AQB-Protocol": "aqb/2.5",
+          "X-AQB-Wire": "AQB-WIRE/1.5",
           "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
           "Access-Control-Allow-Origin": "*",
         },
@@ -162,21 +185,163 @@ export default {
         })
       );
     }
-    if (url.pathname === "/api/alpha/premium") {
-      if (!request.headers.get("x-payment")) {
+
+    // x402 PAID ENDPOINT #1: Atomic Deep Trade Audit + Live QuoterV2 + Ready-to-Sign Calldata + ML-DSA-65 Signature ($0.005 USDC)
+    if (url.pathname === "/api/audit/deep") {
+      const reqSpec = buildX402PaymentRequirements({
+        resource: request.url,
+        description: "AgentQubit Atomic Deep Audit: live bytecode honeypot check + Uniswap V3 QuoterV2 minAmountOut + MEV/CoW route + ready-to-sign Base calldata + ML-DSA-65 PQ signature",
+        maxAmountRequired: X402_CONFIG.DEEP_AUDIT_PRICE_UNITS,
+        payTo,
+        facilitatorUrl,
+      });
+
+      const paymentHeader = extractPaymentHeader(request.headers);
+      if (!paymentHeader) {
+        return jsonResp(reqSpec.body, 402, reqSpec.headers);
+      }
+
+      const settlement = await verifyAndSettleX402(paymentHeader, reqSpec.body, {
+        payTo,
+        facilitatorUrl,
+        rpcUrl: env?.BASE_RPC_URL,
+      });
+      if (!settlement.ok) {
         return jsonResp(
           {
-            error: "PAYMENT_REQUIRED",
-            scheme: "x402",
-            network: AQB_CONSTANTS.CHAIN_CAIP2,
-            asset: AQB_CONSTANTS.USDC_BASE,
-            maxAmountRequired: "1000",
+            ...reqSpec.body,
+            rejectionReason: settlement.error,
+            rejectionDetail: settlement.detail || null,
           },
           402,
-          { "WWW-Authenticate": 'x402 network="eip155:8453", asset="USDC", amount="0.001"' }
+          reqSpec.headers
         );
       }
-      return jsonResp({ ok: true, settledBy: "x402", recommendedPair: "WETH/USDC" });
+
+      const tokenOut = url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE;
+      const tokenIn = url.searchParams.get("tokenIn") || AQB_CONSTANTS.USDC_BASE;
+      const amountIn = url.searchParams.get("amountIn") || "100000000"; // 100 USDC default
+      const slippageBps = Number(url.searchParams.get("slippageBps") || "50");
+      const feeTier = Number(url.searchParams.get("feeTier") || "500");
+      const action = url.searchParams.get("action") === "cow_intent" ? "cow_intent" : "safe_swap";
+      const amountUsdApprox = tokenIn.toLowerCase() === AQB_CONSTANTS.USDC_BASE.toLowerCase()
+        ? Math.max(1, Number(amountIn) / 1e6)
+        : 500;
+
+      const [simAudit, liveQuote] = await Promise.all([
+        simulateTokenTrade(tokenOut, { rpcUrl: env?.BASE_RPC_URL }),
+        quoteUniswapV3Live({ tokenIn, tokenOut, amountIn, feeTier, slippageBps, rpcUrl: env?.BASE_RPC_URL }),
+      ]);
+      const routeComparison = quoteProtectedRoute({
+        tokenIn,
+        tokenOut,
+        amountInUsd: amountUsdApprox,
+        activeCowAgents: Number(url.searchParams.get("agents") || "50"),
+      });
+
+      let txBundle = null;
+      try {
+        txBundle = buildAgentTransaction({
+          action,
+          tokenIn,
+          tokenOut,
+          amountIn,
+          minAmountOut: liveQuote.ok ? liveQuote.minAmountOut : "1",
+        });
+      } catch (err) {
+        txBundle = { ok: false, error: err.message };
+      }
+
+      const bundlePayload = {
+        ok: true,
+        protocol: "aqb/2.5",
+        tier: "x402_deep_audit",
+        timestamp: new Date().toISOString(),
+        payment: {
+          mode: settlement.mode,
+          network: settlement.network,
+          payer: settlement.payer,
+          payTo: settlement.payTo,
+          amountUnits: settlement.amountUnits,
+          transaction: settlement.transaction,
+        },
+        honeypotAudit: simAudit,
+        liveQuoterV2: liveQuote,
+        mevRouteComparison: routeComparison,
+        readyToSignTx: txBundle,
+        pqSignerHash: pq.pqPubKeyHash,
+      };
+      const pqSig = signPayloadPq(bundlePayload, pq.dsaSecretKey);
+
+      return jsonResp({ ...bundlePayload, pq_sig: pqSig }, 200, {
+        "X-PAYMENT-RESPONSE": settlement.receiptHeader,
+        "PAYMENT-RESPONSE": settlement.receiptHeader,
+        "X-AQB-PQ-Alg": "ML-DSA-65",
+        "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
+      });
+    }
+
+    // x402 PAID ENDPOINT #2: Premium Base Orderflow & CoW Alpha Feed ($0.001 USDC)
+    if (url.pathname === "/api/alpha/premium") {
+      const reqSpec = buildX402PaymentRequirements({
+        resource: request.url,
+        description: "High-frequency Base agent orderflow, live WETH/USDC Uniswap V3 depth, & CoW imbalance telemetry (ML-DSA-65 signed)",
+        maxAmountRequired: X402_CONFIG.ALPHA_PREMIUM_PRICE_UNITS,
+        payTo,
+        facilitatorUrl,
+      });
+
+      const paymentHeader = extractPaymentHeader(request.headers);
+      if (!paymentHeader) {
+        return jsonResp(reqSpec.body, 402, reqSpec.headers);
+      }
+
+      const settlement = await verifyAndSettleX402(paymentHeader, reqSpec.body, {
+        payTo,
+        facilitatorUrl,
+        rpcUrl: env?.BASE_RPC_URL,
+      });
+      if (!settlement.ok) {
+        return jsonResp(
+          {
+            ...reqSpec.body,
+            rejectionReason: settlement.error,
+            rejectionDetail: settlement.detail || null,
+          },
+          402,
+          reqSpec.headers
+        );
+      }
+
+      const liveQuote = await quoteUniswapV3Live({
+        tokenIn: AQB_CONSTANTS.USDC_BASE,
+        tokenOut: AQB_CONSTANTS.WETH_BASE,
+        amountIn: "1000000000", // 1,000 USDC benchmark depth
+        feeTier: 500,
+        slippageBps: 50,
+        rpcUrl: env?.BASE_RPC_URL,
+      });
+
+      const alphaPayload = {
+        ok: true,
+        protocol: "aqb/2.5",
+        settledBy: settlement.mode,
+        paymentTx: settlement.transaction,
+        payer: settlement.payer,
+        timestamp: new Date().toISOString(),
+        recommendedPair: "WETH/USDC",
+        optimalExecution: "SUBMIT_COW_INTENT_WITH_ROUTER_FALLBACK",
+        benchmark1kUsdcQuote: liveQuote,
+        pqSignerHash: pq.pqPubKeyHash,
+      };
+      const pqSig = signPayloadPq(alphaPayload, pq.dsaSecretKey);
+
+      return jsonResp({ ...alphaPayload, pq_sig: pqSig }, 200, {
+        "X-PAYMENT-RESPONSE": settlement.receiptHeader,
+        "PAYMENT-RESPONSE": settlement.receiptHeader,
+        "X-AQB-PQ-Alg": "ML-DSA-65",
+        "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
+      });
     }
 
     return jsonResp(
@@ -189,6 +354,7 @@ export default {
         a2a: `${baseUrl}/.well-known/agent-card.json`,
         llms: `${baseUrl}/llms.txt`,
         probe: `${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
+        x402DeepAudit: `${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000`,
       },
       200
     );

@@ -75,6 +75,7 @@ test("Live MCP Stdio JSON-RPC handshake: initialize -> tools/list -> tools/call(
       "aqb_quote_route",
       "aqb_signal_escrow",
       "aqb_sim_trade",
+      "aqb_x402_deep_audit",
     ]);
 
     // 3. Call aqb_discover

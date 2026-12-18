@@ -7,7 +7,7 @@
   "scripts": {
     "test:contracts": "cd contracts && npx hardhat test",
     "test:pq": "node --test packages/trade-mcp/test/pq.test.mjs",
-    "test:mcp": "node --test packages/trade-mcp/test/mcp.test.mjs packages/trade-mcp/test/mcp-stdio.test.mjs",
+    "test:mcp": "node --test packages/trade-mcp/test/mcp.test.mjs packages/trade-mcp/test/mcp-stdio.test.mjs packages/trade-mcp/test/txbuilder.test.mjs packages/trade-mcp/test/x402.test.mjs",
     "test:beacon": "node --test packages/beacon-api/test/beacon.test.mjs",
     "test:agent": "node packages/agent-zero/src/test.mjs",
     "test:all": "npm run test:contracts && npm run test:pq && npm run test:mcp && npm run test:beacon && npm run test:agent",

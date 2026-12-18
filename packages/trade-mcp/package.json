@@ -1,9 +1,9 @@
 {
   "name": "@aqb-foundation/trade-mcp",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "mcpName": "io.github.yss787976-ai/agentqubit-trade-mcp",
   "type": "module",
-  "description": "Quantum-Safe (ML-DSA-65 + ML-KEM-768) zero-signup MCP server for Base autonomous trading agents: live honeypot simulation, MEV-safe CoW route quoting, AQB/2.2 discovery beacon, and win-only USDC signal escrow.",
+  "description": "Quantum-Safe (ML-DSA-65 + ML-KEM-768) zero-signup MCP server for Base autonomous trading agents: live honeypot simulation, Uniswap V3 QuoterV2, MEV-safe CoW route quoting, x402 USDC deep audit, and win-only USDC signal escrow.",
   "license": "MIT",
   "homepage": "https://agentqubit-beacon-v2.aqb-foundation.workers.dev",
   "repository": {

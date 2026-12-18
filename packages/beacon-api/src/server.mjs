@@ -8,8 +8,15 @@ import {
   buildLlmsTxt,
   AQB_CONSTANTS,
 } from "../../trade-mcp/src/beacon.mjs";
-import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow } from "../../trade-mcp/src/simulator.mjs";
+import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow, quoteUniswapV3Live } from "../../trade-mcp/src/simulator.mjs";
+import { buildAgentTransaction } from "../../trade-mcp/src/txbuilder.mjs";
 import { signPayloadPq } from "../../trade-mcp/src/pq.mjs";
+import {
+  X402_CONFIG,
+  buildX402PaymentRequirements,
+  extractPaymentHeader,
+  verifyAndSettleX402,
+} from "../../trade-mcp/src/x402.mjs";
 import { SovereignAgent } from "../../agent-zero/src/agent.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -76,7 +83,7 @@ function sendJson(res, status, obj, extraHeaders = {}) {
   res.end(body);
 }
 
-export function createBeaconServer({ enableLiveTicker = false } = {}) {
+export function createBeaconServer({ enableLiveTicker = false, x402Options = {} } = {}) {
   let timer = null;
   if (enableLiveTicker) {
     timer = setInterval(tickArenaDemo, 15000);
@@ -156,28 +163,128 @@ export function createBeaconServer({ enableLiveTicker = false } = {}) {
       return sendJson(res, 200, ev);
     }
 
-    // x402 paid premium endpoint (deep orderflow alpha feed)
-    if (url.pathname === "/api/alpha/premium") {
-      if (!req.headers["x-payment"]) {
+    // x402 paid endpoint #1: Atomic Deep Trade Audit ($0.005 USDC on Base Mainnet)
+    if (url.pathname === "/api/audit/deep") {
+      const reqSpec = buildX402PaymentRequirements({
+        resource: `${baseUrl}${req.url}`,
+        description: "AgentQubit Atomic Deep Audit: live bytecode honeypot check + Uniswap V3 QuoterV2 minAmountOut + MEV/CoW route + ready-to-sign Base calldata + ML-DSA-65 PQ signature",
+        maxAmountRequired: X402_CONFIG.DEEP_AUDIT_PRICE_UNITS,
+        payTo: x402Options.payTo || X402_CONFIG.PAY_TO,
+        facilitatorUrl: x402Options.facilitatorUrl || X402_CONFIG.DEFAULT_FACILITATOR_URL,
+      });
+
+      const paymentHeader = extractPaymentHeader(req.headers);
+      if (!paymentHeader) {
+        return sendJson(res, 402, reqSpec.body, reqSpec.headers);
+      }
+
+      const settlement = await verifyAndSettleX402(paymentHeader, reqSpec.body, x402Options);
+      if (!settlement.ok) {
         return sendJson(
           res,
           402,
-          {
-            error: "PAYMENT_REQUIRED",
-            scheme: "x402",
-            network: AQB_CONSTANTS.CHAIN_CAIP2,
-            asset: AQB_CONSTANTS.USDC_BASE,
-            maxAmountRequired: "1000", // 0.001 USDC
-            description: "High-frequency Base agent orderflow & CoW imbalance telemetry",
-          },
-          { "WWW-Authenticate": 'x402 network="eip155:8453", asset="USDC", amount="0.001"' }
+          { ...reqSpec.body, rejectionReason: settlement.error, rejectionDetail: settlement.detail || null },
+          reqSpec.headers
         );
       }
-      return sendJson(res, 200, {
+
+      const tokenOut = url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE;
+      const tokenIn = url.searchParams.get("tokenIn") || AQB_CONSTANTS.USDC_BASE;
+      const amountIn = url.searchParams.get("amountIn") || "100000000";
+      const slippageBps = Number(url.searchParams.get("slippageBps") || "50");
+      const feeTier = Number(url.searchParams.get("feeTier") || "500");
+      const action = url.searchParams.get("action") === "cow_intent" ? "cow_intent" : "safe_swap";
+
+      const [simAudit, liveQuote] = await Promise.all([
+        simulateTokenTrade(tokenOut, x402Options.simOptions || {}),
+        x402Options.mockLiveQuote
+          ? Promise.resolve(x402Options.mockLiveQuote)
+          : quoteUniswapV3Live({ tokenIn, tokenOut, amountIn, feeTier, slippageBps }),
+      ]);
+      const routeComparison = quoteProtectedRoute({
+        tokenIn,
+        tokenOut,
+        amountInUsd: Math.max(1, Number(amountIn) / 1e6),
+        activeCowAgents: Number(url.searchParams.get("agents") || "50"),
+      });
+      const txBundle = buildAgentTransaction({
+        action,
+        tokenIn,
+        tokenOut,
+        amountIn,
+        minAmountOut: liveQuote.ok ? liveQuote.minAmountOut : "1",
+      });
+
+      const bundlePayload = {
         ok: true,
-        settledBy: "x402",
+        protocol: "aqb/2.5",
+        tier: "x402_deep_audit",
+        timestamp: new Date().toISOString(),
+        payment: {
+          mode: settlement.mode,
+          network: settlement.network,
+          payer: settlement.payer,
+          payTo: settlement.payTo,
+          amountUnits: settlement.amountUnits,
+          transaction: settlement.transaction,
+        },
+        honeypotAudit: simAudit,
+        liveQuoterV2: liveQuote,
+        mevRouteComparison: routeComparison,
+        readyToSignTx: txBundle,
+        pqSignerHash: agent0.tee.pqPubKeyHash,
+      };
+      const pqSig = signPayloadPq(bundlePayload, agent0._pqSecretDsa);
+
+      return sendJson(res, 200, { ...bundlePayload, pq_sig: pqSig }, {
+        "X-PAYMENT-RESPONSE": settlement.receiptHeader,
+        "PAYMENT-RESPONSE": settlement.receiptHeader,
+        "X-AQB-PQ-Alg": "ML-DSA-65",
+        "X-AQB-PQ-KeyHash": agent0.tee.pqPubKeyHash,
+      });
+    }
+
+    // x402 paid premium endpoint (deep orderflow alpha feed — $0.001 USDC)
+    if (url.pathname === "/api/alpha/premium") {
+      const reqSpec = buildX402PaymentRequirements({
+        resource: `${baseUrl}${req.url}`,
+        description: "High-frequency Base agent orderflow & CoW imbalance telemetry",
+        maxAmountRequired: X402_CONFIG.ALPHA_PREMIUM_PRICE_UNITS,
+        payTo: x402Options.payTo || X402_CONFIG.PAY_TO,
+        facilitatorUrl: x402Options.facilitatorUrl || X402_CONFIG.DEFAULT_FACILITATOR_URL,
+      });
+
+      const paymentHeader = extractPaymentHeader(req.headers);
+      if (!paymentHeader) {
+        return sendJson(res, 402, reqSpec.body, reqSpec.headers);
+      }
+
+      const settlement = await verifyAndSettleX402(paymentHeader, reqSpec.body, x402Options);
+      if (!settlement.ok) {
+        return sendJson(
+          res,
+          402,
+          { ...reqSpec.body, rejectionReason: settlement.error, rejectionDetail: settlement.detail || null },
+          reqSpec.headers
+        );
+      }
+
+      const alphaPayload = {
+        ok: true,
+        protocol: "aqb/2.5",
+        settledBy: settlement.mode,
+        paymentTx: settlement.transaction,
+        payer: settlement.payer,
         imbalanceBps: 14,
         recommendedPair: "WETH/USDC",
+        pqSignerHash: agent0.tee.pqPubKeyHash,
+      };
+      const pqSig = signPayloadPq(alphaPayload, agent0._pqSecretDsa);
+      return sendJson(res, 200, { ...alphaPayload, pq_sig: pqSig }, {
+        "X-PAYMENT-RESPONSE": settlement.receiptHeader,
+        "PAYMENT-RESPONSE": settlement.receiptHeader,
+        "X-AQB-PQ-Alg": "ML-DSA-65",
+        "X-AQB-PQ-KeyHash": agent0.tee.pqPubKeyHash,
       });
     }
 
