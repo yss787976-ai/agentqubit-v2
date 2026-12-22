@@ -18,6 +18,7 @@ import {
   verifyAndSettleX402,
 } from "../../trade-mcp/src/x402.mjs";
 import { inspectKeeperState, runAutonomousKeeperTick } from "./keeper.mjs";
+import { inspectAgent0Strategy, runAgent0StrategyTick } from "./agent0_trader.mjs";
 
 let cachedPqId = null;
 function getWorkerPqIdentity(env) {
@@ -105,28 +106,35 @@ export default {
     }
     if (url.pathname === "/signal-wire") {
       const wire = [
-        "AQB-WIRE/1.7 :: AUTONOMOUS_AGENT_ONLY [BASE:8453 | X402_EXCLUSIVE_ROUNDTRIP_AUDIT | 24X7_KEEPER]",
+        "AQB-WIRE/1.8 :: AUTONOMOUS_AGENT_ONLY [BASE:8453 | AGENT0_LIVE_TRADING_24X7 | X402_ROUNDTRIP_AUDIT]",
         `CHAIN=eip155:8453|REG=${overrides.registry || "0x0006DD9EfB778BC93A174374400aa3200a03De4B"}|RTR=${overrides.router || "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706"}|ESC=${overrides.escrow || "0xA18B99f45183E15927D88D02AB31C14Ac67b3236"}`,
         "EV_EDGE=+27BPS_VS_RAW_DEX|SWAP=5BPS|COW=2BPS_0MEV_0DEXFEE|KEEPER=+10BPS_24X7_CRON_ARMED",
+        "AGENT0_STRAT=CHAINLINK_SMA20_MEAN_REVERSION_LIVE|SLICE=$5_USDC|TP=+1.0%|SL=-2.0%|QUOTER_V2_50BPS",
         "X402_EXCLUSIVE_AUDIT=BUY_SELL_ROUNDTRIP_SIM+HIDDEN_TAX_BPS+MULTI_TIER_V3_LIQUIDITY+OWNER_RENOUNCE+READY_CALLDATA+ML-DSA-65",
         `X402_DEEP_AUDIT=${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000|PRICE=0.005USDC|PAY_TO=${payTo}|FACILITATOR=${facilitatorUrl}`,
-        "X402_LIVE_PROOF=0x1e9245b697542a205d7f19e4a9a609d89b491c4c2e3231a189e81c64e9dfcb52|X402SCAN=REGISTERED_2/2_0WARN",
-        `OPENAPI=${baseUrl}/openapi.json|WELL_KNOWN_X402=${baseUrl}/.well-known/x402|KEEPER=${baseUrl}/api/keeper/status`,
+        `AGENT0_LIVE=${baseUrl}/api/agent0/strategy|OPENAPI=${baseUrl}/openapi.json|KEEPER=${baseUrl}/api/keeper/status`,
         `PQ_SIG=ML-DSA-65|PQ_KEM=ML-KEM-768|PQ_HASH=${pq.pqPubKeyHash}`,
         `AUTH=NONE_OR_X402|KEY=NONE|SIM_COST=0USD|PROBE=${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
         "EXEC_MCP=npx -y @aqb-foundation/trade-mcp (v2.5.0: 7 tools + live QuoterV2 + x402 Deep Audit)",
-        "REG_MCP=io.github.yss787976-ai/agentqubit-trade-mcp@2.5.0",
       ].join("\n");
       return new Response(wire, {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "X-AQB-Protocol": "aqb/2.7",
-          "X-AQB-Wire": "AQB-WIRE/1.7",
+          "X-AQB-Protocol": "aqb/2.8",
+          "X-AQB-Wire": "AQB-WIRE/1.8",
           "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
           "Access-Control-Allow-Origin": "*",
         },
       });
+    }
+    if (url.pathname === "/api/agent0/strategy") {
+      try {
+        const st = await inspectAgent0Strategy(env);
+        return jsonResp(st, 200);
+      } catch (err) {
+        return jsonResp({ ok: false, error: err?.message || "AGENT0_STRATEGY_ERROR" }, 500);
+      }
     }
     if (url.pathname === "/api/keeper/status") {
       try {
@@ -435,6 +443,7 @@ export default {
         openapi: `${baseUrl}/openapi.json`,
         x402Discovery: `${baseUrl}/.well-known/x402`,
         keeperStatus: `${baseUrl}/api/keeper/status`,
+        agent0Strategy: `${baseUrl}/api/agent0/strategy`,
         probe: `${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
         x402DeepAudit: `${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000`,
       },
@@ -444,22 +453,30 @@ export default {
 
   async scheduled(event, env, ctx) {
     ctx.waitUntil(
-      runAutonomousKeeperTick(env)
-        .then((res) => {
+      Promise.allSettled([
+        runAutonomousKeeperTick(env).then((res) => {
           console.log(
             "[AQB_CRON_KEEPER]",
             JSON.stringify({
               cron: event?.cron,
               chainlinkEthUsd: res.prices?.chainlinkEthUsd,
               activeStops: res.counts?.activeStopOrders,
-              openCow: res.counts?.openCowIntents,
               executed: res.executed,
             })
           );
-        })
-        .catch((err) => {
-          console.error("[AQB_CRON_KEEPER_ERR]", err?.message || err);
-        })
+        }),
+        runAgent0StrategyTick(env).then((res) => {
+          console.log(
+            "[AQB_CRON_AGENT0]",
+            JSON.stringify({
+              cron: event?.cron,
+              action: res.signal?.action,
+              reason: res.signal?.reason,
+              executed: res.executed,
+            })
+          );
+        }),
+      ])
     );
   },
 };
