@@ -74,7 +74,7 @@ export function buildBeaconPayload(overrides = {}) {
         network: AQB_CONSTANTS.CHAIN_CAIP2,
         payTo: "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
         facilitator: "https://facilitator.payai.network",
-        returns: "honeypot_sim+live_quoterv2+mev_route+ready_calldata+ml_dsa_65_sig",
+        exclusive_features: "buy_sell_roundtrip_sellability+hidden_tax_bps+multi_tier_v3_liquidity+owner_pause_audit+ready_calldata+ml_dsa_65_sig",
       },
       x402_alpha_premium: {
         endpoint: `${baseUrl}/api/alpha/premium`,

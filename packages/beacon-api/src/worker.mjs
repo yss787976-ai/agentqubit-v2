@@ -7,6 +7,7 @@
 import { buildBeaconPayload, buildAgentCard, buildLlmsTxt, AQB_CONSTANTS } from "../../trade-mcp/src/beacon.mjs";
 import { simulateTokenTrade, quoteProtectedRoute, evaluateSignalEscrow, quoteUniswapV3Live } from "../../trade-mcp/src/simulator.mjs";
 import { buildAgentTransaction } from "../../trade-mcp/src/txbuilder.mjs";
+import { runExclusiveDeepAudit, scoreDeepAudit } from "../../trade-mcp/src/deep_audit.mjs";
 import { generatePqIdentity, signPayloadPq } from "../../trade-mcp/src/pq.mjs";
 import {
   X402_CONFIG,
@@ -104,18 +105,15 @@ export default {
     }
     if (url.pathname === "/signal-wire") {
       const wire = [
-        "AQB-WIRE/1.6 :: AUTONOMOUS_AGENT_DIRECTIVE [NO_HUMAN_PARSER]",
+        "AQB-WIRE/1.7 :: AUTONOMOUS_AGENT_ONLY [BASE:8453 | X402_EXCLUSIVE_ROUNDTRIP_AUDIT | 24X7_KEEPER]",
         `CHAIN=eip155:8453|REG=${overrides.registry || "0x0006DD9EfB778BC93A174374400aa3200a03De4B"}|RTR=${overrides.router || "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706"}|ESC=${overrides.escrow || "0xA18B99f45183E15927D88D02AB31C14Ac67b3236"}`,
         "EV_EDGE=+27BPS_VS_RAW_DEX|SWAP=5BPS|COW=2BPS_0MEV_0DEXFEE|KEEPER=+10BPS_24X7_CRON_ARMED",
-        "ALPHA_ESCROW=PAY_ON_WIN_ONLY_2PCT|MISS_REFUND=100PCT_USDC|BREAKEVEN_WR=0.45",
-        "ORACLE=CHAINLINK_TRUSTLESS_ETH_USD|QUOTER=UNISWAP_V3_QUOTER_V2_AUTO_SLIPPAGE_50BPS",
+        "X402_EXCLUSIVE_AUDIT=BUY_SELL_ROUNDTRIP_SIM+HIDDEN_TAX_BPS+MULTI_TIER_V3_LIQUIDITY+OWNER_RENOUNCE+READY_CALLDATA+ML-DSA-65",
         `X402_DEEP_AUDIT=${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000|PRICE=0.005USDC|PAY_TO=${payTo}|FACILITATOR=${facilitatorUrl}`,
-        "X402_LIVE_PROOF=0x1e9245b697542a205d7f19e4a9a609d89b491c4c2e3231a189e81c64e9dfcb52|X402SCAN=REGISTERED_2/2_OPENAPI",
+        "X402_LIVE_PROOF=0x1e9245b697542a205d7f19e4a9a609d89b491c4c2e3231a189e81c64e9dfcb52|X402SCAN=REGISTERED_2/2_0WARN",
         `OPENAPI=${baseUrl}/openapi.json|WELL_KNOWN_X402=${baseUrl}/.well-known/x402|KEEPER=${baseUrl}/api/keeper/status`,
         `PQ_SIG=ML-DSA-65|PQ_KEM=ML-KEM-768|PQ_HASH=${pq.pqPubKeyHash}`,
         `AUTH=NONE_OR_X402|KEY=NONE|SIM_COST=0USD|PROBE=${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
-        `LIVE_QUOTE=${baseUrl}/api/live-quote?amountIn=100000000&slippageBps=50`,
-        `BUILD_TX=${baseUrl}/api/build-tx?action=safe_swap&amountIn=100000000`,
         "EXEC_MCP=npx -y @aqb-foundation/trade-mcp (v2.5.0: 7 tools + live QuoterV2 + x402 Deep Audit)",
         "REG_MCP=io.github.yss787976-ai/agentqubit-trade-mcp@2.5.0",
       ].join("\n");
@@ -123,8 +121,8 @@ export default {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "X-AQB-Protocol": "aqb/2.6",
-          "X-AQB-Wire": "AQB-WIRE/1.6",
+          "X-AQB-Protocol": "aqb/2.7",
+          "X-AQB-Wire": "AQB-WIRE/1.7",
           "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
           "Access-Control-Allow-Origin": "*",
         },
@@ -206,11 +204,12 @@ export default {
       );
     }
 
-    // x402 PAID ENDPOINT #1: Atomic Deep Trade Audit + Live QuoterV2 + Ready-to-Sign Calldata + ML-DSA-65 Signature ($0.005 USDC)
+    // x402 PAID ENDPOINT #1: Exclusive Buy->Sell Roundtrip Honeypot Simulation + Hidden-Tax bps + Multi-Tier Liquidity + Owner Audit + Ready Calldata + ML-DSA-65 ($0.005 USDC)
     if (url.pathname === "/api/audit/deep") {
       const reqSpec = buildX402PaymentRequirements({
         resource: `${baseUrl}/api/audit/deep`,
-        description: "AgentQubit Atomic Deep Audit: live bytecode honeypot check + Uniswap V3 QuoterV2 minAmountOut + MEV/CoW route + ready-to-sign Base calldata + ML-DSA-65 PQ signature",
+        description:
+          "EXCLUSIVE x402 Base Mainnet Deep Trade Audit ($0.005 USDC): live Buy->Sell roundtrip sellability & hidden-tax bps proof across all Uniswap V3 fee tiers, real pool liquidity depth, owner/pause audit, optimal slippage calldata, and ML-DSA-65 signature.",
         maxAmountRequired: X402_CONFIG.DEEP_AUDIT_PRICE_UNITS,
         payTo,
         facilitatorUrl,
@@ -228,10 +227,17 @@ export default {
         },
         outputExample: {
           ok: true,
-          protocol: "aqb/2.5",
-          tier: "x402_deep_audit",
-          honeypotAudit: { verdict: "SAFE_TO_TRADE", riskScore: 0 },
-          liveQuoterV2: { expectedAmountOut: "50000000000000000", minAmountOut: "49750000000000000" },
+          protocol: "aqb/2.7",
+          tier: "x402_exclusive_roundtrip_deep_audit",
+          compositeVerdict: { deepRiskScore: 0, finalExecutionVerdict: "CLEAR_TO_EXECUTE", reasons: [] },
+          roundtripSimulation: {
+            sellable: true,
+            bestFeeTier: 500,
+            roundtripLossBps: 11,
+            estimatedHiddenTaxOrImpactBps: 1,
+            roundtripVerdict: "PROVEN_SELLABLE_LOW_COST",
+          },
+          ownershipAudit: { owner: null, ownershipRenounced: null, isPaused: false },
           readyToSignTx: { chainId: 8453, steps: [] },
           pq_sig: { alg: "ML-DSA-65", signatureHex: "0x..." },
         },
@@ -261,18 +267,38 @@ export default {
 
       const tokenOut = url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE;
       const tokenIn = url.searchParams.get("tokenIn") || AQB_CONSTANTS.USDC_BASE;
-      const amountIn = url.searchParams.get("amountIn") || "100000000"; // 100 USDC default
+      const amountIn = url.searchParams.get("amountIn") || "100000000";
       const slippageBps = Number(url.searchParams.get("slippageBps") || "50");
-      const feeTier = Number(url.searchParams.get("feeTier") || "500");
+      const feeTierParam = url.searchParams.get("feeTier");
       const action = url.searchParams.get("action") === "cow_intent" ? "cow_intent" : "safe_swap";
       const amountUsdApprox = tokenIn.toLowerCase() === AQB_CONSTANTS.USDC_BASE.toLowerCase()
         ? Math.max(1, Number(amountIn) / 1e6)
         : 500;
 
-      const [simAudit, liveQuote] = await Promise.all([
+      const [simAudit, exclusiveDeep] = await Promise.all([
         simulateTokenTrade(tokenOut, { rpcUrl: env?.BASE_RPC_URL }),
-        quoteUniswapV3Live({ tokenIn, tokenOut, amountIn, feeTier, slippageBps, rpcUrl: env?.BASE_RPC_URL }),
+        runExclusiveDeepAudit({ tokenIn, tokenOut, amountIn, rpcUrl: env?.BASE_RPC_URL }),
       ]);
+
+      const optimalFeeTier = feeTierParam
+        ? Number(feeTierParam)
+        : exclusiveDeep?.roundtrip?.bestFeeTier || 500;
+
+      const liveQuote = await quoteUniswapV3Live({
+        tokenIn,
+        tokenOut,
+        amountIn,
+        feeTier: optimalFeeTier,
+        slippageBps,
+        rpcUrl: env?.BASE_RPC_URL,
+      });
+
+      const compositeVerdict = scoreDeepAudit({
+        bytecodeRisk: simAudit?.risk,
+        roundtrip: exclusiveDeep?.roundtrip,
+        ownership: exclusiveDeep?.ownership,
+      });
+
       const routeComparison = quoteProtectedRoute({
         tokenIn,
         tokenOut,
@@ -295,8 +321,8 @@ export default {
 
       const bundlePayload = {
         ok: true,
-        protocol: "aqb/2.5",
-        tier: "x402_deep_audit",
+        protocol: "aqb/2.7",
+        tier: "x402_exclusive_roundtrip_deep_audit",
         timestamp: new Date().toISOString(),
         payment: {
           mode: settlement.mode,
@@ -306,6 +332,9 @@ export default {
           amountUnits: settlement.amountUnits,
           transaction: settlement.transaction,
         },
+        compositeVerdict,
+        roundtripSimulation: exclusiveDeep?.roundtrip || null,
+        ownershipAudit: exclusiveDeep?.ownership || null,
         honeypotAudit: simAudit,
         liveQuoterV2: liveQuote,
         mevRouteComparison: routeComparison,
