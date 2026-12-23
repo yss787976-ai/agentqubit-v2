@@ -215,25 +215,43 @@ async function saveState(env, state) {
   }
 }
 
-async function fetchChainlinkHistory(client, count = AGENT0_STRATEGY_CONFIG.SMA_ROUNDS) {
+async function fetchChainlinkHistory(client, state, count = AGENT0_STRATEGY_CONFIG.SMA_ROUNDS) {
   const latest = await client.readContract({
     address: AGENT0_STRATEGY_CONFIG.CHAINLINK_ETH_USD,
     abi: CL_ABI,
     functionName: "latestRoundData",
   });
   const latestId = latest[0];
-  const calls = Array.from({ length: count }, (_, i) =>
-    client
-      .readContract({
-        address: AGENT0_STRATEGY_CONFIG.CHAINLINK_ETH_USD,
-        abi: CL_ABI,
-        functionName: "getRoundData",
-        args: [latestId - BigInt(i)],
-      })
-      .catch(() => null)
-  );
-  const rows = await Promise.all(calls);
-  return rows.filter((r) => r && r[1] > 0n).map((r) => Number(r[1]) / 1e8);
+  const latestPrice = Number(latest[1]) / 1e8;
+
+  // Fetch all 20 historical Chainlink rounds in 1 SINGLE Multicall3 eth_call (avoids CF/RPC rate limits!)
+  let prices = [];
+  try {
+    const contracts = Array.from({ length: count }, (_, i) => ({
+      address: AGENT0_STRATEGY_CONFIG.CHAINLINK_ETH_USD,
+      abi: CL_ABI,
+      functionName: "getRoundData",
+      args: [latestId - BigInt(i)],
+    }));
+    const results = await client.multicall({ contracts, allowFailure: true });
+    prices = results
+      .filter((r) => r.status === "success" && Array.isArray(r.result) && r.result[1] > 0n)
+      .map((r) => Number(r.result[1]) / 1e8);
+  } catch {
+    prices = [];
+  }
+
+  // Fallback / supplement with KV rolling price history if multicall returned fewer than 5 points
+  if (prices.length < 5 && latestPrice > 0) {
+    const prevHist = Array.isArray(state?.priceHistory) ? state.priceHistory : [];
+    const merged = [latestPrice, ...prevHist].slice(0, count);
+    prices = merged;
+  }
+
+  if (state && latestPrice > 0) {
+    state.priceHistory = prices.slice(0, count);
+  }
+  return prices;
 }
 
 /**
@@ -252,7 +270,7 @@ export async function inspectAgent0Strategy(env = {}) {
     client.readContract({ address: AGENT0_STRATEGY_CONFIG.USDC, abi: ERC20_ABI, functionName: "balanceOf", args: [walletAddr] }),
     client.readContract({ address: AGENT0_STRATEGY_CONFIG.WETH, abi: ERC20_ABI, functionName: "balanceOf", args: [walletAddr] }),
     client.getBalance({ address: walletAddr }),
-    fetchChainlinkHistory(client),
+    fetchChainlinkHistory(client, state),
   ]);
 
   const signal = evaluateAgent0Signal({
@@ -322,7 +340,7 @@ export async function runAgent0StrategyTick(env = {}) {
   const [usdcBal, wethBal, prices] = await Promise.all([
     client.readContract({ address: AGENT0_STRATEGY_CONFIG.USDC, abi: ERC20_ABI, functionName: "balanceOf", args: [acct.address] }),
     client.readContract({ address: AGENT0_STRATEGY_CONFIG.WETH, abi: ERC20_ABI, functionName: "balanceOf", args: [acct.address] }),
-    fetchChainlinkHistory(client),
+    fetchChainlinkHistory(client, state),
   ]);
 
   const nowMs = Date.now();
