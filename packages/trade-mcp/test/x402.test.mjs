@@ -20,8 +20,8 @@ test("1. x402 requirements payload matches Base Mainnet v1 + v2 standard & treas
   });
   assert.equal(body.x402Version, 1);
   assert.equal(body.payTo, "0x2d3D0d01940900692aA9bEB4BA304470a54E2438");
-  assert.equal(body.maxAmountRequired, "5000");
-  assert.equal(body.amountUsd, "0.005");
+  assert.equal(body.maxAmountRequired, "2000");
+  assert.equal(body.amountUsd, "0.002");
   assert.equal(body.accepts.length, 2);
   assert.equal(body.accepts[0].network, "base");
   assert.equal(body.accepts[1].network, "eip155:8453");
@@ -175,4 +175,44 @@ test("4. x402 verifies direct Base Mainnet USDC Transfer tx proof & blocks repla
   });
   assert.equal(replay.ok, false);
   assert.equal(replay.error, "TX_PROOF_ALREADY_REDEEMED");
+});
+
+test("5. x402 v2 nested accepted.network/scheme payload verifies & settles cleanly", async () => {
+  const { body } = buildX402PaymentRequirements({
+    resource: "https://aqb.test/api/audit/deep",
+    description: "Deep Audit",
+    maxAmountRequired: "2000",
+  });
+  const v2Header = Buffer.from(
+    JSON.stringify({
+      x402Version: 2,
+      accepted: {
+        scheme: "exact",
+        network: "eip155:8453",
+        amount: "2000",
+        asset: X402_CONFIG.USDC_BASE,
+        payTo: X402_CONFIG.PAY_TO,
+      },
+      payload: {
+        authorization: {
+          from: "0x1111111111111111111111111111111111111111",
+          to: X402_CONFIG.PAY_TO,
+          value: "2000",
+        },
+        signature: "0x" + "ef".repeat(65),
+      },
+    })
+  ).toString("base64");
+
+  let sentReq = null;
+  const mockFetch = async (url, init) => {
+    sentReq = JSON.parse(init.body);
+    if (url.endsWith("/verify")) return { ok: true, json: async () => ({ isValid: true, payer: "0x1111111111111111111111111111111111111111" }) };
+    return { ok: true, json: async () => ({ success: true, transaction: "0x" + "77".repeat(32), network: "eip155:8453" }) };
+  };
+  const res = await verifyAndSettleX402(v2Header, body, { fetchFn: mockFetch });
+  assert.equal(res.ok, true);
+  assert.equal(sentReq.x402Version, 2);
+  assert.equal(sentReq.paymentRequirements.network, "eip155:8453");
+  assert.equal(sentReq.paymentRequirements.amount, "2000");
 });

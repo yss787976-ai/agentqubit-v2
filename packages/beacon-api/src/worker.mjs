@@ -19,6 +19,49 @@ import {
 } from "../../trade-mcp/src/x402.mjs";
 import { inspectKeeperState, runAutonomousKeeperTick } from "./keeper.mjs";
 import { inspectAgent0Strategy, runAgent0StrategyTick } from "./agent0_trader.mjs";
+import { handleRemoteMcpRequest } from "./remote_mcp.mjs";
+
+// Lightweight KV route telemetry (flushes immediately on high-signal paid/MCP routes; throttled on discovery routes to stay well inside free 1,000 KV writes/day)
+const STATS_KV_KEY = "stats:routes:v1";
+const IMMEDIATE_STAT_KEYS = new Set(["audit_deep_402", "audit_deep_paid", "alpha_402", "alpha_paid", "mcp_init", "mcp_tools_call"]);
+let pendingStats = {};
+let lastStatsFlushMs = 0;
+
+async function flushRouteStats(env) {
+  if (!env?.AGENT0_STATE_KV) return;
+  const delta = pendingStats;
+  const keys = Object.keys(delta);
+  if (keys.length === 0) return;
+  pendingStats = {};
+  lastStatsFlushMs = Date.now();
+  try {
+    const raw = await env.AGENT0_STATE_KV.get(STATS_KV_KEY);
+    const cur = raw ? JSON.parse(raw) : { total: {}, daily: {}, updatedAt: null };
+    const day = new Date().toISOString().slice(0, 10);
+    if (!cur.daily[day]) cur.daily[day] = {};
+    for (const k of keys) {
+      cur.total[k] = (cur.total[k] || 0) + delta[k];
+      cur.daily[day][k] = (cur.daily[day][k] || 0) + delta[k];
+    }
+    // Keep only last 14 days in daily map
+    const dayKeys = Object.keys(cur.daily).sort();
+    while (dayKeys.length > 14) {
+      delete cur.daily[dayKeys.shift()];
+    }
+    cur.updatedAt = new Date().toISOString();
+    await env.AGENT0_STATE_KV.put(STATS_KV_KEY, JSON.stringify(cur));
+  } catch {
+    // non-fatal
+  }
+}
+
+function trackRoute(ctx, env, key) {
+  pendingStats[key] = (pendingStats[key] || 0) + 1;
+  const shouldFlush = IMMEDIATE_STAT_KEYS.has(key) || Date.now() - lastStatsFlushMs > 120000;
+  if (shouldFlush && ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(flushRouteStats(env));
+  }
+}
 
 let cachedPqId = null;
 function getWorkerPqIdentity(env) {
@@ -50,7 +93,7 @@ function jsonResp(obj, status = 200, extraHeaders = {}) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
       return new Response(null, {
         status: 204,
@@ -77,7 +120,28 @@ export default {
       pqPubKeyHash: pq.pqPubKeyHash,
     };
 
+    if (url.pathname === "/mcp") {
+      return handleRemoteMcpRequest({
+        request,
+        baseUrl,
+        env,
+        pq,
+        overrides,
+        recordStat: (k) => trackRoute(ctx, env, k),
+      });
+    }
+    if (url.pathname === "/api/stats") {
+      let stored = { total: {}, daily: {}, updatedAt: null };
+      try {
+        if (env?.AGENT0_STATE_KV) {
+          const raw = await env.AGENT0_STATE_KV.get(STATS_KV_KEY);
+          if (raw) stored = JSON.parse(raw);
+        }
+      } catch {}
+      return jsonResp({ ok: true, protocol: "aqb/2.9", stats: stored, pendingInIsolate: pendingStats });
+    }
     if (url.pathname === "/.well-known/aqb-beacon.json") {
+      trackRoute(ctx, env, "beacon");
       const payload = buildBeaconPayload(overrides);
       const sig = signPayloadPq(payload, pq.dsaSecretKey);
       return jsonResp({ ...payload, pq_sig: sig }, 200, {
@@ -99,9 +163,11 @@ export default {
       return jsonResp(buildAgentCard(overrides));
     }
     if (url.pathname === "/.well-known/x402" || url.pathname === "/.well-known/x402.json") {
+      trackRoute(ctx, env, "well_known_x402");
       return jsonResp(buildX402DiscoveryDocument(baseUrl));
     }
     if (url.pathname === "/openapi.json") {
+      trackRoute(ctx, env, "openapi");
       return jsonResp(buildOpenApiSpec(baseUrl));
     }
     if (url.pathname === "/signal-wire") {
@@ -187,6 +253,7 @@ export default {
       });
     }
     if (url.pathname === "/probe" || url.pathname === "/api/sim") {
+      trackRoute(ctx, env, "probe");
       const token = url.searchParams.get("token") || AQB_CONSTANTS.USDC_BASE;
       const res = await simulateTokenTrade(token, { rpcUrl: env?.BASE_RPC_URL });
       return jsonResp(res, res.ok ? 200 : 400);
@@ -253,6 +320,7 @@ export default {
 
       const paymentHeader = extractPaymentHeader(request.headers);
       if (!paymentHeader) {
+        trackRoute(ctx, env, "audit_deep_402");
         return jsonResp(reqSpec.body, 402, reqSpec.headers);
       }
 
@@ -262,6 +330,7 @@ export default {
         rpcUrl: env?.BASE_RPC_URL,
       });
       if (!settlement.ok) {
+        trackRoute(ctx, env, "audit_deep_402");
         return jsonResp(
           {
             ...reqSpec.body,
@@ -272,6 +341,7 @@ export default {
           reqSpec.headers
         );
       }
+      trackRoute(ctx, env, "audit_deep_paid");
 
       const tokenOut = url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE;
       const tokenIn = url.searchParams.get("tokenIn") || AQB_CONSTANTS.USDC_BASE;
@@ -380,6 +450,7 @@ export default {
 
       const paymentHeader = extractPaymentHeader(request.headers);
       if (!paymentHeader) {
+        trackRoute(ctx, env, "audit_deep_402");
         return jsonResp(reqSpec.body, 402, reqSpec.headers);
       }
 
@@ -389,6 +460,7 @@ export default {
         rpcUrl: env?.BASE_RPC_URL,
       });
       if (!settlement.ok) {
+        trackRoute(ctx, env, "audit_deep_402");
         return jsonResp(
           {
             ...reqSpec.body,
@@ -399,6 +471,7 @@ export default {
           reqSpec.headers
         );
       }
+      trackRoute(ctx, env, "audit_deep_paid");
 
       const liveQuote = await quoteUniswapV3Live({
         tokenIn: AQB_CONSTANTS.USDC_BASE,
@@ -442,6 +515,8 @@ export default {
         llms: `${baseUrl}/llms.txt`,
         openapi: `${baseUrl}/openapi.json`,
         x402Discovery: `${baseUrl}/.well-known/x402`,
+        remoteMcp: `${baseUrl}/mcp`,
+        routeStats: `${baseUrl}/api/stats`,
         keeperStatus: `${baseUrl}/api/keeper/status`,
         agent0Strategy: `${baseUrl}/api/agent0/strategy`,
         probe: `${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,

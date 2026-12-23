@@ -20,8 +20,8 @@ export const X402_CONFIG = {
   NETWORK_V1: "base",
   NETWORK_V2: "eip155:8453",
   DEFAULT_FACILITATOR_URL: "https://facilitator.payai.network",
-  DEEP_AUDIT_PRICE_UNITS: "5000", // $0.005 USDC (6 decimals)
-  DEEP_AUDIT_PRICE_USD: "0.005",
+  DEEP_AUDIT_PRICE_UNITS: "2000", // $0.002 USDC (6 decimals) — impulse-buy tier for autonomous agents
+  DEEP_AUDIT_PRICE_USD: "0.002",
   ALPHA_PREMIUM_PRICE_UNITS: "1000", // $0.001 USDC (6 decimals)
   ALPHA_PREMIUM_PRICE_USD: "0.001",
   USDC_EIP712_EXTRA: { name: "USD Coin", version: "2" },
@@ -251,16 +251,16 @@ export function buildOpenApiSpec(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP
     openapi: "3.1.0",
     info: {
       title: "AgentQubit Quantum-Safe Base Roundtrip Honeypot & Execution API",
-      version: "2.7.0",
+      version: "2.9.0",
       description:
-        "Machine-native Base Mainnet (eip155:8453) Buy->Sell roundtrip honeypot & hidden-tax bps prover across all Uniswap V3 fee tiers, real pool liquidity depth, owner/pause audit, optimal calldata builder, and ML-DSA-65 post-quantum signatures.",
+        "Machine-native Base Mainnet (eip155:8453) Buy->Sell roundtrip honeypot & hidden-tax bps prover across all 4 Uniswap V3 fee tiers, real pool liquidity depth, owner/pause audit, Remote Streamable HTTP MCP (/mcp), optimal calldata builder, and ML-DSA-65 post-quantum signatures.",
       contact: {
         name: "AgentQubit Protocol",
         url: "https://github.com/yss787976-ai/agentqubit-v2",
         email: "yss787976-ai@users.noreply.github.com",
       },
       "x-guidance":
-        "Call GET /api/audit/deep ($0.005 USDC via x402 on Base eip155:8453) for EXCLUSIVE live Buy->Sell roundtrip sellability simulation, hidden-tax bps calculation, multi-tier Uniswap V3 liquidity depth, contract owner/pause audit, ready-to-sign calldata, and ML-DSA-65 signature.",
+        "Call GET /api/audit/deep ($0.002 USDC via x402 v1/v2 on Base eip155:8453) OR connect directly to Remote Streamable HTTP MCP at POST /mcp for EXCLUSIVE live Buy->Sell roundtrip sellability simulation, hidden-tax bps calculation, multi-tier Uniswap V3 liquidity depth, contract owner/pause audit, ready-to-sign calldata, and ML-DSA-65 signature.",
     },
     servers: [{ url: origin }],
     "x-discovery": {
@@ -270,7 +270,7 @@ export function buildOpenApiSpec(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP
       "/api/audit/deep": {
         get: {
           operationId: "getDeepTradeAudit",
-          summary: "EXCLUSIVE Buy->Sell Roundtrip Honeypot & Hidden-Tax Proof + Pool Depth + Owner Audit + Calldata + ML-DSA-65 ($0.005 USDC)",
+          summary: "EXCLUSIVE Buy->Sell Roundtrip Honeypot & Hidden-Tax Proof + Pool Depth + Owner Audit + Calldata + ML-DSA-65 ($0.002 USDC)",
           description:
             "Simulates a real Buy->Sell roundtrip across all Base Uniswap V3 fee tiers (0.01%–1%, auto-fallback to WETH pair) to prove sellability and measure hidden-tax bps, inspects real pool reserves & contract owner()/paused(), builds optimal calldata, and signs with ML-DSA-65.",
           "x-payment-info": {
@@ -501,12 +501,17 @@ export async function verifyAndSettleX402(paymentHeader, requirementsBody, optio
   }
 
   const version = Number(paymentPayload.x402Version || 1);
-  const network = String(paymentPayload.network || (version === 2 ? X402_CONFIG.NETWORK_V2 : X402_CONFIG.NETWORK_V1));
+  // Support both x402 v1 (top-level network/scheme) AND x402 v2 (nested accepted.network / accepted.scheme)
+  const acceptedObj = paymentPayload.accepted && typeof paymentPayload.accepted === "object" ? paymentPayload.accepted : null;
+  const network = String(
+    acceptedObj?.network || paymentPayload.network || (version === 2 ? X402_CONFIG.NETWORK_V2 : X402_CONFIG.NETWORK_V1)
+  );
+  const scheme = acceptedObj?.scheme || paymentPayload.scheme;
   if (network !== X402_CONFIG.NETWORK_V1 && network !== X402_CONFIG.NETWORK_V2) {
     return { ok: false, error: `UNSUPPORTED_NETWORK:${network}` };
   }
-  if (paymentPayload.scheme && paymentPayload.scheme !== "exact") {
-    return { ok: false, error: `UNSUPPORTED_SCHEME:${paymentPayload.scheme}` };
+  if (scheme && scheme !== "exact") {
+    return { ok: false, error: `UNSUPPORTED_SCHEME:${scheme}` };
   }
   if (!paymentPayload.payload || typeof paymentPayload.payload !== "object") {
     return { ok: false, error: "MISSING_EIP3009_PAYLOAD" };
@@ -529,16 +534,26 @@ export async function verifyAndSettleX402(paymentHeader, requirementsBody, optio
 
   const accepts = Array.isArray(requirementsBody?.accepts) ? requirementsBody.accepts : [];
   const paymentRequirements =
-    accepts.find((a) => a.network === network) ||
-    accepts[0] || {
-      scheme: "exact",
-      network,
-      maxAmountRequired: minUnits,
-      payTo,
-      asset: X402_CONFIG.USDC_BASE,
-      maxTimeoutSeconds: 60,
-      extra: X402_CONFIG.USDC_EIP712_EXTRA,
-    };
+    version === 2
+      ? {
+          scheme: "exact",
+          network: X402_CONFIG.NETWORK_V2,
+          amount: minUnits,
+          asset: X402_CONFIG.USDC_BASE,
+          payTo,
+          maxTimeoutSeconds: 60,
+          extra: X402_CONFIG.USDC_EIP712_EXTRA,
+        }
+      : accepts.find((a) => a.network === network) ||
+        accepts[0] || {
+          scheme: "exact",
+          network,
+          maxAmountRequired: minUnits,
+          payTo,
+          asset: X402_CONFIG.USDC_BASE,
+          maxTimeoutSeconds: 60,
+          extra: X402_CONFIG.USDC_EIP712_EXTRA,
+        };
 
   const facilitatorUrl = (options.facilitatorUrl || requirementsBody?.facilitator || X402_CONFIG.DEFAULT_FACILITATOR_URL).replace(/\/$/, "");
   const fetchFn = options.fetchFn || fetch;

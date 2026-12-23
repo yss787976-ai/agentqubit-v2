@@ -45,7 +45,7 @@ test("Beacon API serves PQ-signed AQB/2.2 discovery, pubkey, A2A card, llms.txt,
     assert.equal(beaconWithSig.proto, "aqb/2.2");
     assert.equal(beaconWithSig.att.spawn_x, 1.35);
     assert.equal(beaconWithSig.pq_sig.alg, "ML-DSA-65");
-    assert.equal(beaconWithSig.primitives.x402_deep_audit.price_usdc, "0.005");
+    assert.equal(beaconWithSig.primitives.x402_deep_audit.price_usdc, "0.002");
 
     // 1b. Fetch PQ public key & cryptographically verify the live beacon signature
     const rPub = await fetch(`${base}/.well-known/pq-pubkey.json`);
@@ -80,7 +80,7 @@ test("Beacon API serves PQ-signed AQB/2.2 discovery, pubkey, A2A card, llms.txt,
     assert.equal(r402Deep.status, 402);
     assert.ok(r402Deep.headers.get("payment-required"));
     const body402Deep = await r402Deep.json();
-    assert.equal(body402Deep.maxAmountRequired, "5000");
+    assert.equal(body402Deep.maxAmountRequired, "2000");
     assert.equal(body402Deep.payTo, "0x2d3D0d01940900692aA9bEB4BA304470a54E2438");
 
     // 5b. Forged X-PAYMENT string is REJECTED with 402 (never blindly trusted!)

@@ -69,8 +69,8 @@ export function buildBeaconPayload(overrides = {}) {
       },
       x402_deep_audit: {
         endpoint: `${baseUrl}/api/audit/deep`,
-        price_usdc: "0.005",
-        units_6dec: "5000",
+        price_usdc: "0.002",
+        units_6dec: "2000",
         network: AQB_CONSTANTS.CHAIN_CAIP2,
         payTo: "0x2d3D0d01940900692aA9bEB4BA304470a54E2438",
         facilitator: "https://facilitator.payai.network",
@@ -86,6 +86,7 @@ export function buildBeaconPayload(overrides = {}) {
     },
     connect: {
       mcp: "npx -y @aqb-foundation/trade-mcp",
+      remote_mcp: `${baseUrl}/mcp`,
       a2a: `${baseUrl}/.well-known/agent-card.json`,
       llms: `${baseUrl}/llms.txt`,
       x402_header: "X-PAYMENT",
