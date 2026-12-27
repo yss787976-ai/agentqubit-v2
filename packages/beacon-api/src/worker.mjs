@@ -21,11 +21,38 @@ import { inspectKeeperState, runAutonomousKeeperTick } from "./keeper.mjs";
 import { inspectAgent0Strategy, runAgent0StrategyTick } from "./agent0_trader.mjs";
 import { handleRemoteMcpRequest } from "./remote_mcp.mjs";
 
-// Lightweight KV route telemetry (flushes immediately on high-signal paid/MCP routes; throttled on discovery routes to stay well inside free 1,000 KV writes/day)
+// Lightweight KV route telemetry + last 25 high-signal agent events (MCP tool calls, paid settlements, rejected payment diagnostics)
 const STATS_KV_KEY = "stats:routes:v1";
-const IMMEDIATE_STAT_KEYS = new Set(["audit_deep_402", "audit_deep_paid", "alpha_402", "alpha_paid", "mcp_init", "mcp_tools_call"]);
+const EVENTS_KV_KEY = "stats:events:v1";
+const IMMEDIATE_STAT_KEYS = new Set([
+  "audit_deep_402",
+  "audit_deep_402_rejected",
+  "audit_deep_paid",
+  "alpha_402_rejected",
+  "alpha_paid",
+  "mcp_init",
+  "mcp_tools_call",
+]);
 let pendingStats = {};
 let lastStatsFlushMs = 0;
+
+async function recordAgentEvent(env, evt) {
+  if (!env?.AGENT0_STATE_KV) return;
+  try {
+    const raw = await env.AGENT0_STATE_KV.get(EVENTS_KV_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    list.unshift({ ts: new Date().toISOString(), ...evt });
+    await env.AGENT0_STATE_KV.put(EVENTS_KV_KEY, JSON.stringify(list.slice(0, 25)));
+  } catch {
+    // non-fatal
+  }
+}
+
+function logEventAsync(ctx, env, evt) {
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(recordAgentEvent(env, evt));
+  }
+}
 
 async function flushRouteStats(env) {
   if (!env?.AGENT0_STATE_KV) return;
@@ -128,17 +155,23 @@ export default {
         pq,
         overrides,
         recordStat: (k) => trackRoute(ctx, env, k),
+        recordEvent: (ev) => logEventAsync(ctx, env, ev),
       });
     }
     if (url.pathname === "/api/stats") {
       let stored = { total: {}, daily: {}, updatedAt: null };
+      let events = [];
       try {
         if (env?.AGENT0_STATE_KV) {
-          const raw = await env.AGENT0_STATE_KV.get(STATS_KV_KEY);
-          if (raw) stored = JSON.parse(raw);
+          const [rawStats, rawEvents] = await Promise.all([
+            env.AGENT0_STATE_KV.get(STATS_KV_KEY),
+            env.AGENT0_STATE_KV.get(EVENTS_KV_KEY),
+          ]);
+          if (rawStats) stored = JSON.parse(rawStats);
+          if (rawEvents) events = JSON.parse(rawEvents);
         }
       } catch {}
-      return jsonResp({ ok: true, protocol: "aqb/2.9", stats: stored, pendingInIsolate: pendingStats });
+      return jsonResp({ ok: true, protocol: "aqb/2.9.1", stats: stored, recentEvents: events, pendingInIsolate: pendingStats });
     }
     if (url.pathname === "/.well-known/aqb-beacon.json") {
       trackRoute(ctx, env, "beacon");
@@ -255,6 +288,7 @@ export default {
     if (url.pathname === "/probe" || url.pathname === "/api/sim") {
       trackRoute(ctx, env, "probe");
       const token = url.searchParams.get("token") || AQB_CONSTANTS.USDC_BASE;
+      logEventAsync(ctx, env, { type: "probe", token });
       const res = await simulateTokenTrade(token, { rpcUrl: env?.BASE_RPC_URL });
       return jsonResp(res, res.ok ? 200 : 400);
     }
@@ -330,7 +364,15 @@ export default {
         rpcUrl: env?.BASE_RPC_URL,
       });
       if (!settlement.ok) {
-        trackRoute(ctx, env, "audit_deep_402");
+        trackRoute(ctx, env, "audit_deep_402_rejected");
+        logEventAsync(ctx, env, {
+          type: "audit_deep_rejected",
+          token: url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE,
+          reason: settlement.error,
+          detail: settlement.detail || null,
+          headerLen: String(paymentHeader).length,
+          usedV2Header: Boolean(request.headers.get("payment-signature")),
+        });
         return jsonResp(
           {
             ...reqSpec.body,
@@ -342,6 +384,14 @@ export default {
         );
       }
       trackRoute(ctx, env, "audit_deep_paid");
+      logEventAsync(ctx, env, {
+        type: "audit_deep_paid",
+        token: url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE,
+        amountIn: url.searchParams.get("amountIn") || "100000000",
+        payer: settlement.payer,
+        mode: settlement.mode,
+        tx: settlement.transaction,
+      });
 
       const tokenOut = url.searchParams.get("token") || url.searchParams.get("tokenOut") || AQB_CONSTANTS.WETH_BASE;
       const tokenIn = url.searchParams.get("tokenIn") || AQB_CONSTANTS.USDC_BASE;
@@ -450,7 +500,7 @@ export default {
 
       const paymentHeader = extractPaymentHeader(request.headers);
       if (!paymentHeader) {
-        trackRoute(ctx, env, "audit_deep_402");
+        trackRoute(ctx, env, "alpha_402");
         return jsonResp(reqSpec.body, 402, reqSpec.headers);
       }
 
@@ -460,7 +510,12 @@ export default {
         rpcUrl: env?.BASE_RPC_URL,
       });
       if (!settlement.ok) {
-        trackRoute(ctx, env, "audit_deep_402");
+        trackRoute(ctx, env, "alpha_402_rejected");
+        logEventAsync(ctx, env, {
+          type: "alpha_rejected",
+          reason: settlement.error,
+          detail: settlement.detail || null,
+        });
         return jsonResp(
           {
             ...reqSpec.body,
@@ -471,7 +526,13 @@ export default {
           reqSpec.headers
         );
       }
-      trackRoute(ctx, env, "audit_deep_paid");
+      trackRoute(ctx, env, "alpha_paid");
+      logEventAsync(ctx, env, {
+        type: "alpha_paid",
+        payer: settlement.payer,
+        mode: settlement.mode,
+        tx: settlement.transaction,
+      });
 
       const liveQuote = await quoteUniswapV3Live({
         tokenIn: AQB_CONSTANTS.USDC_BASE,

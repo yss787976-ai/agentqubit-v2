@@ -141,7 +141,7 @@ function textToolResult(obj, isError = false) {
   };
 }
 
-export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overrides, recordStat }) {
+export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overrides, recordStat, recordEvent }) {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -229,6 +229,15 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
     if (recordStat) recordStat("mcp_tools_call");
     const toolName = params.name;
     const args = params.arguments || {};
+    if (recordEvent) {
+      recordEvent({
+        type: "mcp_tools_call",
+        tool: toolName,
+        token: args.token || args.tokenAddress || args.tokenOut || null,
+        action: args.action || null,
+        hasPayment: Boolean(args.paymentHeader || params?._meta?.["x402/payment"] || extractPaymentHeader(request.headers)),
+      });
+    }
 
     try {
       if (toolName === "aqb_discover") {
@@ -339,7 +348,15 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
           { payTo, facilitatorUrl, rpcUrl: env?.BASE_RPC_URL }
         );
         if (!settlement.ok) {
-          if (recordStat) recordStat("audit_deep_402");
+          if (recordStat) recordStat("audit_deep_402_rejected");
+          if (recordEvent) {
+            recordEvent({
+              type: "mcp_audit_rejected",
+              token: tokenOut,
+              reason: settlement.error,
+              detail: settlement.detail || null,
+            });
+          }
           return new Response(
             JSON.stringify(
               rpcResult(
@@ -352,6 +369,15 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
         }
 
         if (recordStat) recordStat("audit_deep_paid");
+        if (recordEvent) {
+          recordEvent({
+            type: "mcp_audit_paid",
+            token: tokenOut,
+            payer: settlement.payer,
+            mode: settlement.mode,
+            tx: settlement.transaction,
+          });
+        }
         const [simAudit, exclusiveDeep] = await Promise.all([
           simulateTokenTrade(tokenOut, { rpcUrl: env?.BASE_RPC_URL }),
           runExclusiveDeepAudit({ tokenIn, tokenOut, amountIn, rpcUrl: env?.BASE_RPC_URL }),

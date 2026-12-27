@@ -27,8 +27,8 @@ export const AGENT0_STRATEGY_CONFIG = {
   MIN_USDC_RESERVE_UNITS: 10000000n, // Never trade if USDC balance < $10.00
   SMA_ROUNDS: 20, // ~75–90 min intraday Chainlink window
   BUY_DIP_PCT: -0.65, // Buy when ETH dips >= 0.65% below SMA-20 AND stabilizes
-  TAKE_PROFIT_PCT: 1.0, // Take profit at +1.00% above entry
-  STOP_LOSS_PCT: -2.0, // Hard stop-loss at -2.00% below entry
+  TAKE_PROFIT_PCT: 1.6, // Take profit at +1.60% above entry (positive EV >= 47% WR)
+  STOP_LOSS_PCT: -1.4, // Hard stop-loss at -1.40% below entry
   COOLDOWN_MS: 30 * 60 * 1000, // 30 min minimum between trades
   MAX_TRADES_PER_24H: 4, // Anti-churn cap
   SLIPPAGE_BPS: 50,

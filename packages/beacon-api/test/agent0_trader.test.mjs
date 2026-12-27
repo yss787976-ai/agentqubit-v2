@@ -71,24 +71,24 @@ test("2. Agent #0 strictly enforces $10 reserve floor, 30m cooldown, and 4/day t
   assert.ok(rCap.reason.includes("DAILY_TRADE_CAP_REACHED"));
 });
 
-test("3. Agent #0 takes profit at +1.0% and cuts loss at -2.0%", () => {
+test("3. Agent #0 takes profit at +1.6% and cuts loss at -1.4%", () => {
   const openState = {
     ...defaultStrategyState(),
     openPosition: { entryPriceUsd: 1500, amountWethUnits: "3330000000000000", costUsdc: 5.0 },
   };
 
-  // +0.5% -> HOLD
+  // +0.8% -> HOLD
   const rHold = evaluateAgent0Signal({
-    prices: [1507.5, 1505, 1502, 1500, 1499],
+    prices: [1512, 1508, 1504, 1500, 1499],
     state: openState,
     usdcBalanceUnits: 16000000n,
     wethBalanceUnits: 5000000000000000n,
   });
   assert.equal(rHold.action, "HOLD");
 
-  // +1.1% -> SELL (TAKE PROFIT)
+  // +1.65% -> SELL (TAKE PROFIT)
   const rTp = evaluateAgent0Signal({
-    prices: [1516.5, 1510, 1505, 1502, 1500],
+    prices: [1525, 1515, 1508, 1502, 1500],
     state: openState,
     usdcBalanceUnits: 16000000n,
     wethBalanceUnits: 5000000000000000n,
@@ -96,9 +96,9 @@ test("3. Agent #0 takes profit at +1.0% and cuts loss at -2.0%", () => {
   assert.equal(rTp.action, "SELL");
   assert.ok(rTp.reason.includes("TAKE_PROFIT_HIT"));
 
-  // -2.1% -> SELL (STOP LOSS)
+  // -1.45% -> SELL (STOP LOSS)
   const rSl = evaluateAgent0Signal({
-    prices: [1468.5, 1480, 1490, 1495, 1500],
+    prices: [1478, 1485, 1492, 1495, 1500],
     state: openState,
     usdcBalanceUnits: 16000000n,
     wethBalanceUnits: 5000000000000000n,
