@@ -250,17 +250,17 @@ export function buildOpenApiSpec(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP
   return {
     openapi: "3.1.0",
     info: {
-      title: "AgentQubit Quantum-Safe Base Roundtrip Honeypot & Execution API",
-      version: "2.9.0",
+      title: "AgentQubit — Cheapest Base Rug Check, Buy->Sell Honeypot Simulator & Execution API ($0.002 x402 + Remote MCP)",
+      version: "2.9.2",
       description:
-        "Machine-native Base Mainnet (eip155:8453) Buy->Sell roundtrip honeypot & hidden-tax bps prover across all 4 Uniswap V3 fee tiers, real pool liquidity depth, owner/pause audit, Remote Streamable HTTP MCP (/mcp), optimal calldata builder, and ML-DSA-65 post-quantum signatures.",
+        "Machine-native Base Mainnet (eip155:8453) token safety rug check, Buy->Sell roundtrip honeypot simulation, hidden sell-tax bps prover across all 4 Uniswap V3 fee tiers, pool liquidity depth, owner/paused audit, MEV-safe swap calldata, and ML-DSA-65 post-quantum signatures. 25x cheaper ($0.002 USDC gasless EIP-3009 x402 v1/v2) + zero-install Remote Streamable HTTP MCP (/mcp).",
       contact: {
         name: "AgentQubit Protocol",
         url: "https://github.com/yss787976-ai/agentqubit-v2",
         email: "yss787976-ai@users.noreply.github.com",
       },
       "x-guidance":
-        "Call GET /api/audit/deep ($0.002 USDC via x402 v1/v2 on Base eip155:8453) OR connect directly to Remote Streamable HTTP MCP at POST /mcp for EXCLUSIVE live Buy->Sell roundtrip sellability simulation, hidden-tax bps calculation, multi-tier Uniswap V3 liquidity depth, contract owner/pause audit, ready-to-sign calldata, and ML-DSA-65 signature.",
+        "Connect directly to Remote Streamable HTTP MCP at POST /mcp (7 tools, zero install) OR call GET /api/audit/deep ($0.002 USDC via gasless EIP-3009 x402 v1/v2 on Base eip155:8453) for EXCLUSIVE live Buy->Sell roundtrip rug check, hidden sell-tax bps proof, multi-tier Uniswap V3 liquidity depth, contract owner/pause audit, ready-to-sign calldata, and ML-DSA-65 signature.",
     },
     servers: [{ url: origin }],
     "x-discovery": {

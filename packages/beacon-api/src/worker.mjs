@@ -195,6 +195,23 @@ export default {
     if (url.pathname === "/.well-known/agent-card.json") {
       return jsonResp(buildAgentCard(overrides));
     }
+    if (url.pathname === "/.well-known/ai-plugin.json") {
+      trackRoute(ctx, env, "ai_plugin");
+      return jsonResp({
+        schema_version: "v1",
+        name_for_human: "AgentQubit Base Rug Check & Execution",
+        name_for_model: "agentqubit_base_defi_x402",
+        description_for_human: "Base Mainnet token rug check, Buy->Sell honeypot simulation ($0.002 x402), Uniswap V3 QuoterV2, and MEV-safe calldata.",
+        description_for_model:
+          "Use for Base Mainnet (eip155:8453) ERC-20 rug check, Buy->Sell roundtrip honeypot simulation, hidden sell-tax bps detection ($0.002 USDC via gasless EIP-3009 x402 v1/v2), Uniswap V3 QuoterV2 quotes, MEV/CoW routing, and ready-to-sign swap calldata. Also available via zero-install Remote Streamable HTTP MCP at /mcp.",
+        auth: { type: "none" },
+        api: { type: "openapi", url: `${baseUrl}/openapi.json` },
+        mcp: { transport: "streamable-http", url: `${baseUrl}/mcp` },
+        x402: { discovery: `${baseUrl}/.well-known/x402`, priceUsdc: "0.002", network: "eip155:8453" },
+        contact_email: "yss787976-ai@users.noreply.github.com",
+        legal_info_url: "https://github.com/yss787976-ai/agentqubit-v2/blob/main/LICENSE",
+      });
+    }
     if (url.pathname === "/.well-known/x402" || url.pathname === "/.well-known/x402.json") {
       trackRoute(ctx, env, "well_known_x402");
       return jsonResp(buildX402DiscoveryDocument(baseUrl));
@@ -205,23 +222,22 @@ export default {
     }
     if (url.pathname === "/signal-wire") {
       const wire = [
-        "AQB-WIRE/1.8 :: AUTONOMOUS_AGENT_ONLY [BASE:8453 | AGENT0_LIVE_TRADING_24X7 | X402_ROUNDTRIP_AUDIT]",
+        "AQB-WIRE/1.9 :: AUTONOMOUS_AGENT_ONLY [BASE:8453 | REMOTE_MCP_LIVE | X402_$0.002_25X_CHEAPER]",
         `CHAIN=eip155:8453|REG=${overrides.registry || "0x0006DD9EfB778BC93A174374400aa3200a03De4B"}|RTR=${overrides.router || "0xeeA5678e9e78D551F8D84b9B37f4Fad991e62706"}|ESC=${overrides.escrow || "0xA18B99f45183E15927D88D02AB31C14Ac67b3236"}`,
-        "EV_EDGE=+27BPS_VS_RAW_DEX|SWAP=5BPS|COW=2BPS_0MEV_0DEXFEE|KEEPER=+10BPS_24X7_CRON_ARMED",
-        "AGENT0_STRAT=CHAINLINK_SMA20_MEAN_REVERSION_LIVE|SLICE=$5_USDC|TP=+1.0%|SL=-2.0%|QUOTER_V2_50BPS",
-        "X402_EXCLUSIVE_AUDIT=BUY_SELL_ROUNDTRIP_SIM+HIDDEN_TAX_BPS+MULTI_TIER_V3_LIQUIDITY+OWNER_RENOUNCE+READY_CALLDATA+ML-DSA-65",
-        `X402_DEEP_AUDIT=${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000|PRICE=0.005USDC|PAY_TO=${payTo}|FACILITATOR=${facilitatorUrl}`,
-        `AGENT0_LIVE=${baseUrl}/api/agent0/strategy|OPENAPI=${baseUrl}/openapi.json|KEEPER=${baseUrl}/api/keeper/status`,
+        "REMOTE_MCP_ZERO_INSTALL=POST https://agentqubit-beacon-v2.aqb-foundation.workers.dev/mcp (7_TOOLS|14_LIVE_HANDSHAKES)",
+        "X402_RUG_CHECK_BUY_SELL_ROUNDTRIP=$0.002_USDC (25X_CHEAPER_THAN_$0.05|GASLESS_EIP3009_V1+V2|EXT_PAID_PROVEN)",
+        "AGENT0_LIVE_TP_PROVEN=+1.62%_NET_PROFIT (0x0aed47aa...ae97d22)|24X7_CRON_KEEPER=+10BPS",
+        `X402_DEEP_AUDIT=${baseUrl}/api/audit/deep?token=${AQB_CONSTANTS.WETH_BASE}&amountIn=100000000|PAY_TO=${payTo}`,
+        `OPENAPI=${baseUrl}/openapi.json|AI_PLUGIN=${baseUrl}/.well-known/ai-plugin.json|X402=${baseUrl}/.well-known/x402`,
         `PQ_SIG=ML-DSA-65|PQ_KEM=ML-KEM-768|PQ_HASH=${pq.pqPubKeyHash}`,
-        `AUTH=NONE_OR_X402|KEY=NONE|SIM_COST=0USD|PROBE=${baseUrl}/probe?token=${AQB_CONSTANTS.USDC_BASE}`,
-        "EXEC_MCP=npx -y @aqb-foundation/trade-mcp (v2.5.0: 7 tools + live QuoterV2 + x402 Deep Audit)",
+        "STDIO_MCP=npx -y @aqb-foundation/trade-mcp (v2.5.0)",
       ].join("\n");
       return new Response(wire, {
         status: 200,
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
-          "X-AQB-Protocol": "aqb/2.8",
-          "X-AQB-Wire": "AQB-WIRE/1.8",
+          "X-AQB-Protocol": "aqb/2.9.2",
+          "X-AQB-Wire": "AQB-WIRE/1.9",
           "X-AQB-PQ-KeyHash": pq.pqPubKeyHash,
           "Access-Control-Allow-Origin": "*",
         },

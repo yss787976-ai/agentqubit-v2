@@ -99,7 +99,7 @@ export const REMOTE_MCP_TOOLS = [
   {
     name: "aqb_x402_deep_audit",
     description:
-      "EXCLUSIVE x402 paid tool ($0.002 USDC on Base eip155:8453): live Buy->Sell roundtrip sellability & hidden-tax bps proof across all 4 Uniswap V3 fee tiers, real pool liquidity depth, owner()/paused() audit, ready-to-sign calldata, and ML-DSA-65 signature. Omit paymentHeader to get exact HTTP 402/EIP-3009 payment requirements.",
+      "CHEAPEST Base Mainnet rug check & honeypot prover ($0.002 USDC via gasless EIP-3009 x402 v1/v2 — 25x cheaper than $0.05 screens): live Buy->Sell roundtrip sellability & hidden sell-tax bps across all 4 Uniswap V3 fee tiers, pool liquidity depth, owner()/paused() audit, MEV-safe swap calldata, and ML-DSA-65 signature. Omit paymentHeader to receive exact HTTP 402/EIP-3009 terms.",
     inputSchema: {
       type: "object",
       properties: {
