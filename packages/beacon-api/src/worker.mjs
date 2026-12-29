@@ -171,7 +171,7 @@ export default {
           if (rawEvents) events = JSON.parse(rawEvents);
         }
       } catch {}
-      return jsonResp({ ok: true, protocol: "aqb/2.9.1", stats: stored, recentEvents: events, pendingInIsolate: pendingStats });
+      return jsonResp({ ok: true, protocol: "aqb/2.9.3", stats: stored, recentEvents: events, pendingInIsolate: pendingStats });
     }
     if (url.pathname === "/.well-known/aqb-beacon.json") {
       trackRoute(ctx, env, "beacon");

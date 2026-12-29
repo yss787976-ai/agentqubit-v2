@@ -11,10 +11,16 @@ import {
 } from "../../trade-mcp/src/x402.mjs";
 
 /**
- * AgentQubit v2.9 — Remote Streamable HTTP MCP Server (/mcp)
+ * AgentQubit v2.9.3 — Remote Streamable HTTP MCP Server (/mcp)
  * Zero-install MCP JSON-RPC 2.0 endpoint on Cloudflare Workers ($0/mo).
- * Supports free zero-auth Base Mainnet tools + x402-paid exclusive Buy->Sell Roundtrip Honeypot Audit ($0.002 USDC).
+ * Full @x402/mcp v2 auto-pay compliance:
+ *   - Unpaid calls return standard structuredContent + content[0].text PaymentRequired (x402Version: 2) + isError: true + PAYMENT-REQUIRED header.
+ *   - Accepts payment via params._meta["x402/payment"] (official @x402/mcp auto-pay), args.paymentHeader, or HTTP X-PAYMENT / PAYMENT-SIGNATURE.
+ *   - Paid calls return structuredContent + _meta["x402/payment-response"] + PAYMENT-RESPONSE & X-PAYMENT-RESPONSE headers.
  */
+
+export const MCP_PAYMENT_META_KEY = "x402/payment";
+export const MCP_PAYMENT_RESPONSE_META_KEY = "x402/payment-response";
 
 export const REMOTE_MCP_TOOLS = [
   {
@@ -134,14 +140,24 @@ function rpcError(id, code, message) {
   return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
 }
 
-function textToolResult(obj, isError = false) {
+function textToolResult(obj, isError = false, extra = {}) {
   return {
     content: [{ type: "text", text: JSON.stringify(obj) }],
     ...(isError ? { isError: true } : {}),
+    ...extra,
   };
 }
 
-export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overrides, recordStat, recordEvent }) {
+function buildMcpPaymentRequiredResult(v2Body, errorMessage) {
+  const paymentRequired = errorMessage ? { ...v2Body, error: errorMessage } : v2Body;
+  return {
+    structuredContent: paymentRequired,
+    content: [{ type: "text", text: JSON.stringify(paymentRequired) }],
+    isError: true,
+  };
+}
+
+export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overrides, recordStat, recordEvent, settleFn }) {
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -154,10 +170,11 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
       JSON.stringify({
         ok: true,
         name: "agentqubit-remote-mcp",
-        version: "2.9.0",
+        version: "2.9.3",
         transport: "streamable-http",
         endpoint: `${baseUrl}/mcp`,
         protocolVersion: "2025-03-26",
+        x402McpSpec: "v2 (structuredContent + _meta['x402/payment'] + _meta['x402/payment-response'])",
         auth: "none (free tools) | x402 USDC on Base eip155:8453 ($0.002 for aqb_x402_deep_audit)",
         toolsCount: REMOTE_MCP_TOOLS.length,
         tools: REMOTE_MCP_TOOLS.map((t) => t.name),
@@ -209,7 +226,7 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
           capabilities: { tools: { listChanged: false } },
           serverInfo: {
             name: "agentqubit-remote-mcp",
-            version: "2.9.0",
+            version: "2.9.3",
           },
         })
       ),
@@ -321,7 +338,7 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
         const slippageBps = Number(args.slippageBps || 50);
 
         const reqSpec = buildX402PaymentRequirements({
-          resource: `${baseUrl}/api/audit/deep`,
+          resource: "mcp://tool/aqb_x402_deep_audit",
           description:
             "EXCLUSIVE x402 Base Mainnet Deep Trade Audit ($0.002 USDC): live Buy->Sell roundtrip sellability & hidden-tax bps proof across all 4 Uniswap V3 fee tiers, pool depth, owner/pause audit, ready calldata, and ML-DSA-65 signature.",
           maxAmountRequired: X402_CONFIG.DEEP_AUDIT_PRICE_UNITS,
@@ -329,20 +346,29 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
           facilitatorUrl,
         });
 
+        // Official @x402/mcp auto-pay channel first, then explicit arg, then HTTP header
         const paymentHeader =
+          params?._meta?.[MCP_PAYMENT_META_KEY] ||
           args.paymentHeader ||
-          params?._meta?.["x402/payment"] ||
           extractPaymentHeader(request.headers);
 
         if (!paymentHeader) {
           if (recordStat) recordStat("audit_deep_402");
           return new Response(
-            JSON.stringify(rpcResult(id, textToolResult({ httpStatus: 402, ...reqSpec.body }, true))),
-            { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders } }
+            JSON.stringify(rpcResult(id, buildMcpPaymentRequiredResult(reqSpec.v2Body, "Payment required"))),
+            {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "PAYMENT-REQUIRED": reqSpec.headers["PAYMENT-REQUIRED"],
+                ...corsHeaders,
+              },
+            }
           );
         }
 
-        const settlement = await verifyAndSettleX402(
+        const verifier = settleFn || verifyAndSettleX402;
+        const settlement = await verifier(
           typeof paymentHeader === "string" ? paymentHeader : JSON.stringify(paymentHeader),
           reqSpec.body,
           { payTo, facilitatorUrl, rpcUrl: env?.BASE_RPC_URL }
@@ -361,10 +387,20 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
             JSON.stringify(
               rpcResult(
                 id,
-                textToolResult({ httpStatus: 402, ...reqSpec.body, rejectionReason: settlement.error }, true)
+                buildMcpPaymentRequiredResult(
+                  reqSpec.v2Body,
+                  `Payment settlement failed: ${settlement.error}`
+                )
               )
             ),
-            { status: 200, headers: { "Content-Type": "application/json; charset=utf-8", ...corsHeaders } }
+            {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json; charset=utf-8",
+                "PAYMENT-REQUIRED": reqSpec.headers["PAYMENT-REQUIRED"],
+                ...corsHeaders,
+              },
+            }
           );
         }
 
@@ -406,7 +442,7 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
 
         const payload = {
           ok: true,
-          protocol: "aqb/2.9",
+          protocol: "aqb/2.9.3",
           tier: "x402_mcp_exclusive_roundtrip_audit",
           payment: {
             mode: settlement.mode,
@@ -425,13 +461,29 @@ export async function handleRemoteMcpRequest({ request, baseUrl, env, pq, overri
           pqSignerHash: pq.pqPubKeyHash,
         };
         const pqSig = signPayloadPq(payload, pq.dsaSecretKey);
+        const signedPayload = { ...payload, pq_sig: pqSig };
+        const paymentResponseMeta = {
+          success: true,
+          transaction: settlement.transaction || "",
+          network: settlement.network || X402_CONFIG.NETWORK_V2,
+          ...(settlement.payer ? { payer: settlement.payer } : {}),
+        };
 
         return new Response(
-          JSON.stringify(rpcResult(id, textToolResult({ ...payload, pq_sig: pqSig }))),
+          JSON.stringify(
+            rpcResult(
+              id,
+              textToolResult(signedPayload, false, {
+                structuredContent: signedPayload,
+                _meta: { [MCP_PAYMENT_RESPONSE_META_KEY]: paymentResponseMeta },
+              })
+            )
+          ),
           {
             status: 200,
             headers: {
               "Content-Type": "application/json; charset=utf-8",
+              "PAYMENT-RESPONSE": settlement.receiptHeader,
               "X-PAYMENT-RESPONSE": settlement.receiptHeader,
               ...corsHeaders,
             },

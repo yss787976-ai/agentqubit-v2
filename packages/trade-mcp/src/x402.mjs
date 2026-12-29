@@ -228,7 +228,7 @@ export function buildX402PaymentRequirements({
     "Access-Control-Expose-Headers": "PAYMENT-REQUIRED, X-PAYMENT-RESPONSE, PAYMENT-RESPONSE",
   };
 
-  return { body, headers };
+  return { body, v2Body: v2HeaderPayload, headers };
 }
 
 export function buildX402DiscoveryDocument(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP_PROOF) {
@@ -251,7 +251,7 @@ export function buildOpenApiSpec(baseUrl, ownershipProof = X402_CONFIG.OWNERSHIP
     openapi: "3.1.0",
     info: {
       title: "AgentQubit — Cheapest Base Rug Check, Buy->Sell Honeypot Simulator & Execution API ($0.002 x402 + Remote MCP)",
-      version: "2.9.2",
+      version: "2.9.3",
       description:
         "Machine-native Base Mainnet (eip155:8453) token safety rug check, Buy->Sell roundtrip honeypot simulation, hidden sell-tax bps prover across all 4 Uniswap V3 fee tiers, pool liquidity depth, owner/paused audit, MEV-safe swap calldata, and ML-DSA-65 post-quantum signatures. 25x cheaper ($0.002 USDC gasless EIP-3009 x402 v1/v2) + zero-install Remote Streamable HTTP MCP (/mcp).",
       contact: {
