@@ -25,12 +25,10 @@ import { handleRemoteMcpRequest } from "./remote_mcp.mjs";
 const STATS_KV_KEY = "stats:routes:v1";
 const EVENTS_KV_KEY = "stats:events:v1";
 const IMMEDIATE_STAT_KEYS = new Set([
-  "audit_deep_402",
   "audit_deep_402_rejected",
   "audit_deep_paid",
   "alpha_402_rejected",
   "alpha_paid",
-  "mcp_init",
   "mcp_tools_call",
 ]);
 let pendingStats = {};
@@ -84,7 +82,7 @@ async function flushRouteStats(env) {
 
 function trackRoute(ctx, env, key) {
   pendingStats[key] = (pendingStats[key] || 0) + 1;
-  const shouldFlush = IMMEDIATE_STAT_KEYS.has(key) || Date.now() - lastStatsFlushMs > 120000;
+  const shouldFlush = IMMEDIATE_STAT_KEYS.has(key) || Date.now() - lastStatsFlushMs > 300000;
   if (shouldFlush && ctx && typeof ctx.waitUntil === "function") {
     ctx.waitUntil(flushRouteStats(env));
   }

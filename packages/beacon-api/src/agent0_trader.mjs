@@ -352,6 +352,8 @@ export async function runAgent0StrategyTick(env = {}) {
     nowMs,
   });
 
+  const prevDecision = state.lastDecision || null;
+  const prevPersistedTs = Number(state.lastPersistedTs || state.lastTickTs || 0);
   state.lastTickTs = nowMs;
   state.lastDecision = `${signal.action}: ${signal.reason}`;
 
@@ -533,6 +535,13 @@ export async function runAgent0StrategyTick(env = {}) {
     executed = { side: "SELL", txHash, receivedUsdc, pnlUsd };
   }
 
-  await saveState(env, state);
-  return { ok: true, signal, executed, state };
+  const shouldPersist =
+    Boolean(executed) ||
+    state.lastDecision !== prevDecision ||
+    nowMs - prevPersistedTs >= 30 * 60 * 1000;
+  if (shouldPersist) {
+    state.lastPersistedTs = nowMs;
+    await saveState(env, state);
+  }
+  return { ok: true, signal, executed, persistedToKv: shouldPersist, state };
 }
